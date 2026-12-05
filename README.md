@@ -121,15 +121,17 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
   （`payload loaded at 0x…`），BetterNCM 原生侧启动，本地 HTTP API 监听
   `127.0.0.1:<port>`，客户端可正常播放、正常退出，无崩溃弹窗。
 - ✅ **BetterNCM 入口按钮出现了**，点一下打开管理面板：头部 `BetterNCM 1.3.4` 与
-  「打开插件文件夹 / 打开控制台 / 重载插件」，左侧列出 `PluginMarket`、`BN Compat`、
-  `BN Probe`，右侧渲染所选插件的界面；再点一下关闭。入口按钮紧挨着顶栏的皮肤图标
-  （皮肤 ↔ 窗口按钮之间的空隙），不会推动原生布局。
+  「打开插件文件夹 / 打开控制台 / 重载网易云」，左侧列出已装插件，右侧渲染所选插件的
+  界面；再点一下关闭。入口是细线闪电图标（与顶栏其它图标同线宽、同颜色、同尺寸），
+  钉在皮肤图标与窗口按钮之间的空隙里，不推动原生布局。
 - ✅ **插件市场能正常打开**：`扩展` / `主题` 分栏、搜索框、排序按钮、插件卡片列表
-  （InFlinkers、InFlink、RefinedNowPlayingNext、BGEnhanced…）都渲染出来了。
-  默认源 `raw.gitcode.com` 在本机返回 `403 Forbidden`，`BN Compat` 会把失效镜像
-  透明改写到 `https://ncm.enlysure.com/`（同一份 packed-plugins 仓库），所以列表能加载。
-- ⚠️ 部分插件卡片的预览图显示「无法预览」：预览图仍指向失效的 gitcode 源，只影响缩略图，
-  不影响列表与安装入口。
+  都渲染出来了，**每张卡片的封面图也能加载**（83 个 `preview` 全部 200；15 个插件本身
+  没有预览图）。默认源 `raw.gitcode.com` 在本机返回 `403 Forbidden`，`BN Compat` 会把
+  失效镜像透明改写到 `https://ncm.enlysure.com/`（同一份 packed-plugins 仓库），并把
+  卡片封面从失效域名改写到镜像。
+- ✅ **AMLL 风格歌词**：装了市场里的 `RefinedNowPlayingNext`（3.x 适配、AMLL 风格的
+  逐行歌词页），实测可用——歌词随封面主色着色、当前行高亮、其余行渐隐。
+  真正的 AMLL Player 对接（`amll-ws-connector`）受阻，见「AMLL 歌词接入结论」。
 - ❌ 渲染进程里的载荷初始化会让渲染进程终止（见“已知问题：渲染进程崩溃”），因此载荷
   只注入浏览器进程，页面侧的原生桥由 `BN Compat` 插件补齐。
 
@@ -156,19 +158,45 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
    框架把克隆出来的图标 `appendChild` 到设置图标的父节点；3.1.23 的图标行
    （`MiniModeIconBar_`，90×20）已经被三个 20px 徽标占满，且外层 `IconBar_`
    （200×36）容不下第四个，于是图标被挤到第二行、浮在内容区上方，连带把窗口按钮
-   也挤下去。`BN Compat` 在页面里每 500 ms 校正一次：把入口移动到 `<body>`、
-   `position:fixed` 到皮肤图标与窗口按钮组之间的空隙（18×18），完全不参与原生布局，
+   也挤下去。`BN Compat` 在页面里常驻校正：把入口移动到 `<body>`、`position:fixed`
+   到皮肤图标与窗口按钮组之间的空隙（18×18，左右间距相等），完全不参与原生布局，
    并补一个“只在框架监听缺失时才生效”的点击兜底（捕获阶段快照 + 冒泡阶段比对，
    避免和框架自己的监听互相抵消）。
+   图标也不再沿用框架塞进来的 BetterNCM 密集螺旋 logo（在细线图标中间显得又重又脏），
+   改成同一线宽的 24×24 细线闪电路径，`stroke="currentColor"` 直接取相邻原生图标的
+   `color`，所以跟随主题；分隔线只 `visibility:hidden`（保留盒子，否则 flex 少 15px
+   会把窗口按钮整体左移）。实测顶栏其它图标位置一个像素没动。
 4. 另外 `BN Compat` 还接管了插件市场的镜像：`raw.gitcode.com` / `raw.githubusercontent.com` /
    `github.com/…/raw` / `bncm-plugin.microblock.cc` 这几个源在本机都不可用（403 或超时），
    脚本把 `fetch` 里指向它们的 URL 改写到 `https://ncm.enlysure.com/`，失败再退到
    `https://ghfast.top/<github raw>`。
+   **封面图另走一条路**：市场用 `plugin.source + plugin.preview` 拼地址并塞进
+   `background-image: url(...)`，不经过 `fetch`，所以 JSON 里的 `preview` 必须保持相对路径
+   （试过改成绝对地址，页面直接拼成 `源 + https://…`，整排卡片变黑）。正确做法是在 DOM
+   里改：每轮扫描 `[style*="url("]` 与 `<img src>`，把命中失效域名的 URL 换成镜像，
+   实测 83 个 `preview` 返回 200，卡片封面全部显示。
 5. **页面重新加载后要重新接管。** 客户端在「重载插件」/内部导航时会重建页头并重新注入
    startup 脚本，所以 `BN Compat` 写成可重复执行：原生桥只装一次（已存在就跳过），
    入口按钮则常驻每 600 ms 重新定位，并始终取最新克隆出来的那个节点（旧副本隐藏），
    同时拦下 `document.body` 还没就绪的时序问题。实测 `location.reload()` 之后脚本会再跑
    一遍（临时插件写入的计数为 `run=2`），按钮位置与点击均保持正常。
+
+### AMLL 歌词接入结论
+
+试了两条路，一条通、一条堵：
+
+- ✅ **`RefinedNowPlayingNext`（AMLL 风格，3.x 适配）可用。** 装上后正在播放页变成
+  逐行歌词：当前行加粗高亮、其余行渐隐，背景主色跟随封面。这是目前 3.x 上最接近
+  AMLL 观感的方案，已装在本机。
+- ❌ **`amll-ws-connector`（对接 AMLL Player 的 WS 服务器）跑不通。**
+  它自己的设置页能正常渲染（`ws://localhost:11444`、连接 / 自动连接 / 断线重连），
+  但顶部横幅一直提示「等待 InfLink.rs 插件超时」。根因是它的数据源 `InfLink-rs`：
+  那个插件的 `index.js` 调 `betterncm_native.native_plugin.call(...)` 去驱动
+  `backend.dll`（`native_plugin` 字段），而 JS 侧访问原生插件必须走载荷在**渲染进程**
+  里安装的 `betterncm_native`——正是本项目注入链缺的那一块（见“已知问题：渲染进程崩溃”）。
+  `bn-compat` 的 shim 只能覆盖文件/版本这一类 API，`native_plugin.call` 需要真实的
+  进程内 IPC，无法用 HTTP 伪造，所以这条链目前不可达，两个插件已卸掉。
+
 
 ### 插件安装
 

@@ -75,6 +75,49 @@
     window.fetch = mirrored;
   }
 
+  function mirrorUrl(url) {
+    if (typeof url !== 'string' || url === '') {
+      return url;
+    }
+    for (var i = 0; i < DEAD_SOURCES.length; i++) {
+      if (DEAD_SOURCES[i].test(url)) {
+        return url.replace(DEAD_SOURCES[i], MIRRORS[0]);
+      }
+    }
+    return url;
+  }
+
+  // The market builds each cover as `plugin.source + plugin.preview` and feeds it
+  // to `background-image: url(...)`, so covers point straight at the dead source
+  // host and every tile stays empty ("无法预览"). The JSON itself must keep the
+  // relative path (the page concatenates it), so fix the URLs where they end up
+  // instead: in inline styles and in <img> elements.
+  var URL_IN_STYLE = /url\((['"]?)([^'")]+)\1\)/g;
+  function fixMedia() {
+    var nodes = document.querySelectorAll('[style*="url("]');
+    for (var i = 0; i < nodes.length; i++) {
+      var style = nodes[i].getAttribute('style');
+      if (!style || style.indexOf('url(') === -1) {
+        continue;
+      }
+      var fixed = style.replace(URL_IN_STYLE, function (match, quote, url) {
+        var target = mirrorUrl(url);
+        return target === url ? match : 'url(' + quote + target + quote + ')';
+      });
+      if (fixed !== style) {
+        nodes[i].setAttribute('style', fixed);
+      }
+    }
+    var images = document.images;
+    for (var j = 0; j < images.length; j++) {
+      var src = images[j].getAttribute('src');
+      var rewritten = mirrorUrl(src);
+      if (src && rewritten !== src) {
+        images[j].setAttribute('src', rewritten);
+      }
+    }
+  }
+
   function apiGet(path, query) {
     var api = typeof BETTERNCM_API_PATH === 'string' ? BETTERNCM_API_PATH : null;
     if (!api) {
@@ -266,9 +309,18 @@
     if (button.parentElement !== body) {
       body.appendChild(button);
     }
+    // The framework's own SVG is the dense BetterNCM logo, which clashes with
+    // the thin line icons of the 3.x header. Swap in a stroke-only puzzle glyph
+    // sized and coloured like its neighbours.
+    dressIcon(button, bar);
+    // Sit exactly in the middle of the free slot between the last badge and the
+    // window buttons, so the two margins stay equal at any window width.
+    var row = bar && bar.querySelector('[class^="MiniModeIconBar_"]');
+    var gapStart = row ? row.getBoundingClientRect().right : anchorLeft - 21;
+    var left = gapStart + Math.max(0, (anchorLeft - gapStart - BUTTON_SIZE) / 2);
     var style = button.style;
     style.position = 'fixed';
-    style.left = (anchorLeft - BUTTON_SIZE - 1) + 'px';
+    style.left = left + 'px';
     style.top = (ops && ops.getBoundingClientRect().width > 0
       ? (ops.getBoundingClientRect().top +
          (ops.getBoundingClientRect().height - BUTTON_SIZE) / 2)
@@ -288,9 +340,51 @@
     if (svg) {
       svg.style.width = BUTTON_SIZE + 'px';
       svg.style.height = BUTTON_SIZE + 'px';
+      svg.style.display = 'block';
     }
     bindFallback(button);
     return true;
+  }
+
+  // 24x24 bolt, drawn with the same thin stroke as the native header icons.
+  var ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" ' +
+    'fill="none" stroke="currentColor" stroke-width="1.5" ' +
+    'stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M13.2 3 6 13.6h4.9L9.8 21l7.9-10.6h-5z"/>' +
+    '</svg>';
+
+  var STYLE_ID = 'bn-compat-button-style';
+  function dressIcon(button, bar) {
+    if (!document.getElementById(STYLE_ID)) {
+      var css = document.createElement('style');
+      css.id = STYLE_ID;
+      css.textContent =
+        '[title="BetterNCM"]{opacity:.88;transition:opacity .12s ease}' +
+        '[title="BetterNCM"]:hover{opacity:1}';
+      (document.head || document.documentElement).appendChild(css);
+    }
+    if (button.getAttribute('data-bncompat-icon') !== '1') {
+      button.setAttribute('data-bncompat-icon', '1');
+      button.innerHTML = ICON_SVG;
+    }
+    // Copy the colour and vertical rhythm from a real header icon so the entry
+    // follows the current theme instead of hard-coding a grey.
+    var sibling = bar && bar.querySelector('.cmd-icon');
+    if (sibling) {
+      var colour = window.getComputedStyle(sibling).color;
+      if (colour) {
+        button.style.color = colour;
+      }
+    }
+    // The divider between the icon row and the window buttons ends up behind the
+    // entry once it is pinned; hide the line but keep its box, otherwise the flex
+    // layout reclaims those 15px and shifts the window buttons to the left.
+    if (bar) {
+      var dividers = bar.querySelectorAll('[class^="Divider_"]');
+      for (var d = 0; d < dividers.length; d++) {
+        dividers[d].style.visibility = 'hidden';
+      }
+    }
   }
 
   function startButtonKeeper() {
@@ -299,14 +393,25 @@
     }
     window.__bnCompatKeeper = true;
     pinButton();
-    setInterval(pinButton, REPIN_INTERVAL_MS);
+    fixMedia();
+    setInterval(function () {
+      pinButton();
+      fixMedia();
+    }, REPIN_INTERVAL_MS);
     window.addEventListener('resize', pinButton);
     // The header mounts late and is replaced on navigation; catch both without
     // relying on the timer alone.
-    window.addEventListener('DOMContentLoaded', pinButton);
-    window.addEventListener('load', pinButton);
+    window.addEventListener('DOMContentLoaded', function () {
+      pinButton();
+      fixMedia();
+    });
+    window.addEventListener('load', function () {
+      pinButton();
+      fixMedia();
+    });
     if (document.readyState !== 'loading') {
       pinButton();
+      fixMedia();
     }
   }
 
