@@ -56,6 +56,17 @@
         hasNativePlugin: !!(window.betterncm_native && window.betterncm_native.native_plugin),
         hasFs: !!(window.betterncm_native && window.betterncm_native.fs),
         autoUpdateBlocked: window.__bnAutoUpdateBlocked === true,
+        buttonRect: (function () {
+          try {
+            var b = document.querySelector('[title="BetterNCM"]');
+            if (!b) return null;
+            var r = b.getBoundingClientRect();
+            return [Math.round(r.left), Math.round(r.top),
+                    Math.round(r.width), Math.round(r.height)];
+          } catch (e) {
+            return 'error: ' + e;
+          }
+        })(),
         registeredApis: (function () {
           try {
             var np = window.betterncm_native && window.betterncm_native.native_plugin;
