@@ -775,6 +775,31 @@ void wait_for_own_extraction(DWORD timeout_ms) {
   log_line("extraction lock still present after %lu ms, continuing", timeout_ms);
 }
 
+// Whether the payload may be loaded in this process.
+//
+// The renderer side is only safe while BN Compat is installed: its startup
+// script disables betterncm_native.app.auto_update, whose renderer-side plugin
+// update thread otherwise terminates the process with __fastfail (see the
+// comment above load_payload_serialized). Without that guard a renderer payload
+// would crash the client within seconds, so skip it instead of letting it die.
+bool payload_allowed_here() {
+  if (!is_child_process()) {
+    return true;
+  }
+  wchar_t local[MAX_PATH * 2]{};
+  const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH * 2);
+  if (len == 0 || len >= MAX_PATH * 2) {
+    return true;
+  }
+  std::wstring path(local, len);
+  path += L"\\BetternCM\\plugins\\BnCompat.plugin";
+  if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+    return true;
+  }
+  log_line("BN Compat is not installed, keeping the payload out of child processes");
+  return false;
+}
+
 void load_payload_serialized() {
   static bool done = false;
   if (done) {
@@ -967,7 +992,9 @@ extern "C" int bn_cef_execute_process(const void *args, void *app,
   maybe_delay_renderer();
   // Serialized: see load_payload_serialized() for why the browser and the
   // renderer must not run the payload's plugin extraction at the same time.
-  load_payload_serialized();
+  if (payload_allowed_here()) {
+    load_payload_serialized();
+  }
   // Re-resolve after loading: the payload installs a Detours hook on the
   // libcef export, so this pointer now reaches the payload's trampoline.
   HMODULE libcef = GetModuleHandleW(L"libcef.dll");

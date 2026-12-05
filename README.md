@@ -310,8 +310,11 @@ CEF 启动）。代价是每个渲染进程多花约 1.5 s 做自己的那轮解
    目前载荷把 `App` 对象一直挂着、实测没触发，但这是隐患；根治要靠「渲染进程用私有
    datapath」或上面的进程角色判断。
 3. 渲染进程注入仍是 opt-in：`BnBootstrap.rendererinject` 标记文件存在才开启。
-   **前提是装了 `BN Compat` 1.1.2+**（成因 2 的防线在它里面）；没有这个插件时，
-   渲染进程会因 `auto_update` 再次崩溃。
+   而且它**依赖 `BN Compat` 1.1.2+**（成因 2 的防线在它的 startup 脚本里），所以引导 DLL
+   自己做了互锁：子进程里找不到 `%LOCALAPPDATA%\BetternCM\plugins\BnCompat.plugin` 时就
+   不加载载荷，只打一行
+   `BN Compat is not installed, keeping the payload out of child processes`。
+   实测把插件改名后渲染进程照样活着（没有真桥、没有面板，但不会崩），改回来即恢复。
 
 ### 下一步（需要重建 `BetterNCMII.dll`）
 
