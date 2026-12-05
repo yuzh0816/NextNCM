@@ -164,6 +164,11 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
    `github.com/…/raw` / `bncm-plugin.microblock.cc` 这几个源在本机都不可用（403 或超时），
    脚本把 `fetch` 里指向它们的 URL 改写到 `https://ncm.enlysure.com/`，失败再退到
    `https://ghfast.top/<github raw>`。
+5. **页面重新加载后要重新接管。** 客户端在「重载插件」/内部导航时会重建页头并重新注入
+   startup 脚本，所以 `BN Compat` 写成可重复执行：原生桥只装一次（已存在就跳过），
+   入口按钮则常驻每 600 ms 重新定位，并始终取最新克隆出来的那个节点（旧副本隐藏），
+   同时拦下 `document.body` 还没就绪的时序问题。实测 `location.reload()` 之后脚本会再跑
+   一遍（临时插件写入的计数为 `run=2`），按钮位置与点击均保持正常。
 
 ### 插件安装
 

@@ -10,7 +10,14 @@
 // its local HTTP API. This script shims the missing object (only when the real
 // one is absent) with the same signatures, using synchronous XHR because the
 // native calls are synchronous in the original implementation.
+//
+// This script is written to be re-run safely: the client reloads the page (and
+// re-injects startup scripts) on "重载插件" and on internal navigation, and the
+// entry button must be re-pinned every time, even when the bridge already
+// exists.
 (function () {
+  'use strict';
+
   // The plugin market's built-in sources (raw.gitcode.com, raw.githubusercontent
   // .com, github.com/.../raw, bncm-plugin.microblock.cc) are unreachable or
   // return 403 from this network, which makes the market page show "加载失败".
@@ -27,7 +34,10 @@
     /^https:\/\/bncm-plugin\.microblock\.cc\//
   ];
 
-  (function installMirrorRewrite() {
+  var BUTTON_SIZE = 18;
+  var REPIN_INTERVAL_MS = 600;
+
+  function installMirrorRewrite() {
     if (!window.fetch || window.fetch.__bnCompatMirrored) {
       return;
     }
@@ -54,222 +64,261 @@
         if (error && error.name === 'AbortError') {
           throw error;
         }
-        return original.call(window, url.replace(DEAD_SOURCES[0], MIRRORS[1])
-          .replace(DEAD_SOURCES[1], MIRRORS[1])
-          .replace(DEAD_SOURCES[2], MIRRORS[1])
-          .replace(DEAD_SOURCES[3], MIRRORS[1]), init);
+        var retry = url;
+        for (var k = 0; k < DEAD_SOURCES.length; k++) {
+          retry = retry.replace(DEAD_SOURCES[k], MIRRORS[1]);
+        }
+        return original.call(window, retry, init);
       });
     };
     mirrored.__bnCompatMirrored = true;
     window.fetch = mirrored;
-  })();
-
-  if (window.betterncm_native) {
-    return;
   }
 
-  var api = typeof BETTERNCM_API_PATH === 'string' ? BETTERNCM_API_PATH : null;
-  var key = typeof BETTERNCM_API_KEY === 'string' ? BETTERNCM_API_KEY : '';
-  if (!api) {
-    return;
-  }
-
-  function get(path, query) {
+  function apiGet(path, query) {
+    var api = typeof BETTERNCM_API_PATH === 'string' ? BETTERNCM_API_PATH : null;
+    if (!api) {
+      return null;
+    }
     try {
       var xhr = new XMLHttpRequest();
       xhr.open('GET', api + path + (query ? '?' + query : ''), false);
-      xhr.setRequestHeader('BETTERNCM_API_KEY', key);
+      xhr.setRequestHeader('BETTERNCM_API_KEY',
+        typeof BETTERNCM_API_KEY === 'string' ? BETTERNCM_API_KEY : '');
       xhr.send(null);
-      if (xhr.status !== 200) {
-        return null;
-      }
-      return xhr.responseText;
+      return xhr.status === 200 ? xhr.responseText : null;
     } catch (e) {
       return null;
     }
   }
 
-  function encode(path) {
-    return 'path=' + encodeURIComponent(String(path));
-  }
-
-  // The payload resolves relative paths against the data directory itself, so
-  // "./plugins_runtime" and "plugins_runtime" both work; absolute paths are
-  // passed through untouched.
-  function apiPath(path) {
-    return String(path).replace(/^\.\//, '');
-  }
-
-  var datapath = null;
-  function getDatapath() {
-    if (datapath === null) {
-      var text = get('/app/datapath');
-      datapath = text ? text.replace(/\//g, '\\') : '';
+  function installNativeBridge() {
+    if (window.betterncm_native || typeof BETTERNCM_API_PATH !== 'string') {
+      return;
     }
-    return datapath;
-  }
 
-  var native = {
-    app: {
-      version: function () {
-        // Only ever displayed in the manager header.
-        return '1.3.4';
-      },
-      datapath: function () {
-        return getDatapath();
-      },
-      ncmpath: function () {
-        return '';
-      },
-      restart: function () {
-        try {
-          // Reloading is the closest user-visible equivalent of the native
-          // restart; the plugins are reloaded by the framework itself.
-          location.reload();
-        } catch (e) { /* ignore */ }
-      },
-      reloadIgnoreCache: function () {
-        try {
-          location.reload();
-        } catch (e) { /* ignore */ }
-      },
-      auto_update: function () {
-        return Promise.resolve(false);
+    function encode(path) {
+      return 'path=' + encodeURIComponent(String(path));
+    }
+
+    // The payload resolves relative paths against the data directory itself, so
+    // "./plugins_runtime" and "plugins_runtime" both work; absolute paths are
+    // passed through untouched.
+    function apiPath(path) {
+      return String(path).replace(/^\.\//, '');
+    }
+
+    var datapath = null;
+    function getDatapath() {
+      if (datapath === null) {
+        var text = apiGet('/app/datapath');
+        datapath = text ? text.replace(/\//g, '\\') : '';
       }
-    },
-    fs: {
-      exists: function (path) {
-        var text = get('/fs/exists', encode(apiPath(path)));
-        return text === 'true';
-      },
-      readDir: function (path) {
-        var text = get('/fs/read_dir', encode(apiPath(path)));
-        if (!text) {
-          return [];
-        }
-        try {
-          var list = JSON.parse(text);
-          return Array.isArray(list) ? list : [];
-        } catch (e) {
-          return [];
+      return datapath;
+    }
+
+    window.betterncm_native = {
+      app: {
+        version: function () {
+          // Only ever displayed in the manager header.
+          return '1.3.4';
+        },
+        datapath: function () {
+          return getDatapath();
+        },
+        ncmpath: function () {
+          return '';
+        },
+        restart: function () {
+          try {
+            location.reload();
+          } catch (e) { /* ignore */ }
+        },
+        reloadIgnoreCache: function () {
+          try {
+            location.reload();
+          } catch (e) { /* ignore */ }
+        },
+        auto_update: function () {
+          return Promise.resolve(false);
         }
       },
-      readFileText: function (path) {
-        var text = get('/fs/read_file_text', encode(apiPath(path)));
-        return text === null ? '' : text;
-      },
-      getProperties: function (path) {
-        // The market only uses this for a size/date display.
-        var text = get('/fs/exists', encode(apiPath(path)));
-        return {
-          size: 0,
-          creationTime: 0,
-          lastAccessTime: 0,
-          lastWriteTime: 0,
-          exists: text === 'true'
-        };
-      },
-      watchDirectory: function () {
-        // Development-only feature (hot reload); nothing to watch here.
-        return 0;
+      fs: {
+        exists: function (path) {
+          return apiGet('/fs/exists', encode(apiPath(path))) === 'true';
+        },
+        readDir: function (path) {
+          var text = apiGet('/fs/read_dir', encode(apiPath(path)));
+          if (!text) {
+            return [];
+          }
+          try {
+            var list = JSON.parse(text);
+            return Array.isArray(list) ? list : [];
+          } catch (e) {
+            return [];
+          }
+        },
+        readFileText: function (path) {
+          var text = apiGet('/fs/read_file_text', encode(apiPath(path)));
+          return text === null ? '' : text;
+        },
+        getProperties: function (path) {
+          // The market only uses this for a size/date display.
+          return {
+            size: 0,
+            creationTime: 0,
+            lastAccessTime: 0,
+            lastWriteTime: 0,
+            exists: apiGet('/fs/exists', encode(apiPath(path))) === 'true'
+          };
+        },
+        watchDirectory: function () {
+          // Development-only feature (hot reload); nothing to watch here.
+          return 0;
+        }
       }
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Entry button.
+  //
+  // The 3.x header is a wrapping flex bar whose icon row is exactly filled by
+  // three 20px badges, so the node the framework appends inside the settings
+  // badge either wraps onto a second row or pushes the window buttons aside.
+  // Take the node out of the client's layout entirely (parent = <body>,
+  // position:fixed) and pin it into the free gap between the skin badge and the
+  // window-button group. Re-applied on a timer because the client re-renders the
+  // header and re-injects this script on reloads.
+  // ---------------------------------------------------------------------------
+  function buttons() {
+    return document.querySelectorAll('[title="BetterNCM"]');
+  }
+
+  function bindFallback(button) {
+    if (button.dataset.bnCompatBound === '1') {
+      return;
     }
-  };
+    button.dataset.bnCompatBound = '1';
+    // Fallback only: snapshot the state during the capture phase, then let the
+    // framework's own listener run first (it was registered earlier) and only
+    // act when the state did not change, i.e. that listener is missing.
+    var openBefore = null;
+    button.addEventListener('click', function () {
+      var manager = document.querySelector('.better-ncm-manager');
+      openBefore = manager ? manager.classList.contains('ncmm-show') : null;
+    }, true);
+    button.addEventListener('click', function () {
+      var manager = document.querySelector('.better-ncm-manager');
+      if (!manager || openBefore === null) {
+        return;
+      }
+      var open = manager.classList.contains('ncmm-show');
+      if (open !== openBefore) {
+        return; // the framework handled it
+      }
+      var main = document.querySelector('.right-container, section.g-mn');
+      if (open) {
+        manager.classList.remove('ncmm-show');
+        if (main) {
+          main.style.display = '';
+        }
+      } else {
+        manager.classList.add('ncmm-show');
+        if (main) {
+          main.style.display = 'none';
+        }
+      }
+    });
+  }
 
-  window.betterncm_native = native;
-
-  // The 3.x DOM leaves the injected entry inside the settings badge wrapper,
-  // which pushes it onto a second row: the icon row is a wrapping flex row that
-  // is already exactly filled by three 20px badges, so any extra child (even an
-  // absolutely positioned one, while the wrapper still participates in the
-  // layout) makes the window buttons wrap. Reparent the entry to <body>, float
-  // it with position:fixed and pin it into the free gap between the last badge
-  // (skin/theme) and the window-button group: same visual row, zero layout
-  // impact on the client's own header.
-  function relocate() {
-    var button = document.querySelector('[title="BetterNCM"]');
-    if (!button) {
+  function pinButton() {
+    var body = document.body;
+    if (!body) {
       return false;
     }
+    var list = buttons();
+    if (list.length === 0) {
+      return false;
+    }
+    // A re-injected framework clone is the newest node; keep that one and hide
+    // any leftover copies so the header never shows two entries.
+    for (var i = 0; i < list.length - 1; i++) {
+      list[i].style.display = 'none';
+    }
+    var button = list[list.length - 1];
+
     var bar = document.querySelector('[class^="IconBar_"]');
     var ops = bar && bar.querySelector('[class*="WindowOpBar"]');
-    if (!ops) {
+    var anchorLeft;
+    if (ops && ops.getBoundingClientRect().width > 0) {
+      anchorLeft = ops.getBoundingClientRect().left;
+    } else if (bar) {
+      anchorLeft = bar.getBoundingClientRect().right - 95;
+    } else {
+      return false; // header not rendered yet
+    }
+    if (anchorLeft <= 0) {
       return false;
     }
-    if (button.parentElement !== document.body) {
-      document.body.appendChild(button);
+
+    if (button.parentElement !== body) {
+      body.appendChild(button);
     }
-    var opsRect = ops.getBoundingClientRect();
-    if (opsRect.width === 0 || opsRect.left <= 0) {
-      return false;
-    }
-    var size = 18;
     var style = button.style;
     style.position = 'fixed';
-    style.left = (opsRect.left - size - 1) + 'px';
-    style.top = (opsRect.top + (opsRect.height - size) / 2) + 'px';
-    style.width = size + 'px';
-    style.height = size + 'px';
+    style.left = (anchorLeft - BUTTON_SIZE - 1) + 'px';
+    style.top = (ops && ops.getBoundingClientRect().width > 0
+      ? (ops.getBoundingClientRect().top +
+         (ops.getBoundingClientRect().height - BUTTON_SIZE) / 2)
+      : (bar.getBoundingClientRect().top +
+         (bar.getBoundingClientRect().height - BUTTON_SIZE) / 2)) + 'px';
+    style.width = BUTTON_SIZE + 'px';
+    style.height = BUTTON_SIZE + 'px';
     style.margin = '0';
     style.padding = '0';
     style.display = 'flex';
     style.alignItems = 'center';
     style.justifyContent = 'center';
     style.cursor = 'pointer';
+    style.pointerEvents = 'auto';
     style.zIndex = '2147483000';
     var svg = button.querySelector('svg');
     if (svg) {
-      svg.style.width = size + 'px';
-      svg.style.height = size + 'px';
+      svg.style.width = BUTTON_SIZE + 'px';
+      svg.style.height = BUTTON_SIZE + 'px';
     }
-    if (button.dataset.bnCompatBound !== '1') {
-      button.dataset.bnCompatBound = '1';
-      // Fallback only: snapshot the state during the capture phase, then let the
-      // framework's own listener run first (it was registered earlier) and only
-      // act when the state did not change, i.e. that listener is missing.
-      var openBefore = null;
-      button.addEventListener('click', function () {
-        var manager = document.querySelector('.better-ncm-manager');
-        openBefore = manager ? manager.classList.contains('ncmm-show') : null;
-      }, true);
-      button.addEventListener('click', function () {
-        var manager = document.querySelector('.better-ncm-manager');
-        if (!manager || openBefore === null) {
-          return;
-        }
-        var open = manager.classList.contains('ncmm-show');
-        if (open !== openBefore) {
-          return; // the framework handled it
-        }
-        var main = document.querySelector('.right-container, section.g-mn');
-        if (open) {
-          manager.classList.remove('ncmm-show');
-          if (main) {
-            main.style.display = '';
-          }
-        } else {
-          manager.classList.add('ncmm-show');
-          if (main) {
-            main.style.display = 'none';
-          }
-        }
-      });
-    }
+    bindFallback(button);
     return true;
   }
 
-  // Keep re-applying for a while: the client re-renders the header on window
-  // resize / mode switches and drops the inline positioning with it.
-  var attempts = 0;
-  var timer = setInterval(function () {
-    attempts++;
-    relocate(false);
-    if (attempts > 240) {
-      clearInterval(timer);
+  function startButtonKeeper() {
+    if (window.__bnCompatKeeper) {
+      return;
     }
-  }, 500);
-  window.addEventListener('resize', function () {
-    relocate();
-  });
-  relocate(false);
+    window.__bnCompatKeeper = true;
+    pinButton();
+    setInterval(pinButton, REPIN_INTERVAL_MS);
+    window.addEventListener('resize', pinButton);
+    // The header mounts late and is replaced on navigation; catch both without
+    // relying on the timer alone.
+    window.addEventListener('DOMContentLoaded', pinButton);
+    window.addEventListener('load', pinButton);
+    if (document.readyState !== 'loading') {
+      pinButton();
+    }
+  }
+
+  // The shim is installed once per context (it must exist before the framework's
+  // async init reaches its first native call); the button keeper always runs.
+  try {
+    installMirrorRewrite();
+  } catch (e) { /* keep going */ }
+  try {
+    installNativeBridge();
+  } catch (e) { /* keep going */ }
+  try {
+    startButtonKeeper();
+  } catch (e) { /* keep going */ }
 })();
