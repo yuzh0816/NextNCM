@@ -280,6 +280,139 @@ bool patch_slot(void **slot, void *replacement) {
 }
 
 // Returns the number of redirects installed.
+// ---------------------------------------------------------------------------
+// cef_browser_host_create_browser: the payload only hooks the *_sync export, so
+// a client created through the asynchronous API never gets its load handler
+// wrapped and the framework is therefore never injected. Redirect that import
+// as well (logging which API the client uses), and optionally route it through
+// the hooked synchronous entry point (marker: BnBootstrap.syncshim).
+// ---------------------------------------------------------------------------
+bool module_directory_marker_exists(const wchar_t *name);
+int patch_cef_execute_process(HMODULE module, const wchar_t *module_name);
+
+typedef int (*create_browser_async_fn)(const void *, void *, const void *,
+                                       const void *, void *, void *);
+typedef void *(*create_browser_sync_fn)(const void *, void *, const void *,
+                                        const void *, void *, void *);
+
+create_browser_async_fn g_real_create_browser_async = nullptr;
+volatile LONG g_create_browser_hits = 0;
+
+// cef_browser_t begins with cef_base_ref_counted_t: size, add_ref, release.
+void release_cef_ref(void *object) {
+  if (!object) {
+    return;
+  }
+  auto **vtable = *reinterpret_cast<void ***>(object);
+  using release_fn = void (*)(void *);
+  auto release = reinterpret_cast<release_fn>(vtable[2]);
+  if (release) {
+    release(object);
+  }
+}
+
+extern "C" int bn_cef_create_browser_async(const void *window_info, void *client,
+                                           const void *url, const void *settings,
+                                           void *extra_info,
+                                           void *request_context) {
+  const LONG hit = InterlockedIncrement(&g_create_browser_hits);
+  if (hit <= 4) {
+    log_line("cef_browser_host_create_browser(async) hit=%ld client=%p", hit,
+             client);
+  }
+  const bool shim = module_directory_marker_exists(L"BnBootstrap.syncshim");
+  HMODULE libcef = GetModuleHandleW(L"libcef.dll");
+  auto sync = (shim && libcef)
+                  ? reinterpret_cast<create_browser_sync_fn>(GetProcAddress(
+                        libcef, "cef_browser_host_create_browser_sync"))
+                  : nullptr;
+  if (!sync) {
+    return g_real_create_browser_async
+               ? g_real_create_browser_async(window_info, client, url, settings,
+                                             extra_info, request_context)
+               : 0;
+  }
+  void *browser =
+      sync(window_info, client, url, settings, extra_info, request_context);
+  log_line("sync shim: cef_browser_host_create_browser_sync -> %p", browser);
+  release_cef_ref(browser);
+  return browser ? 1 : 0;
+}
+
+int patch_libcef_import(HMODULE module, const char *import_name,
+                        void *replacement) {
+  if (!module || !import_name || !replacement) {
+    return 0;
+  }
+  auto *base = reinterpret_cast<BYTE *>(module);
+  const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+  if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
+    return 0;
+  }
+  const auto *nt =
+      reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
+  if (nt->Signature != IMAGE_NT_SIGNATURE) {
+    return 0;
+  }
+  const auto &dir =
+      nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+  if (!dir.VirtualAddress || !dir.Size) {
+    return 0;
+  }
+  int patched = 0;
+  const auto *desc = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR *>(
+      base + dir.VirtualAddress);
+  for (; desc->Name; ++desc) {
+    const char *dll_name = reinterpret_cast<const char *>(base + desc->Name);
+    if (_stricmp(dll_name, "libcef.dll") != 0) {
+      continue;
+    }
+    const auto *names = reinterpret_cast<const IMAGE_THUNK_DATA *>(
+        base + (desc->OriginalFirstThunk ? desc->OriginalFirstThunk
+                                         : desc->FirstThunk));
+    auto *iat = reinterpret_cast<IMAGE_THUNK_DATA *>(base + desc->FirstThunk);
+    for (; names->u1.AddressOfData; ++names, ++iat) {
+      if (names->u1.Ordinal & IMAGE_ORDINAL_FLAG) {
+        continue;
+      }
+      const auto *hint = reinterpret_cast<const IMAGE_IMPORT_BY_NAME *>(
+          base + names->u1.AddressOfData);
+      if (strcmp(reinterpret_cast<const char *>(hint->Name), import_name) != 0) {
+        continue;
+      }
+      auto **slot = reinterpret_cast<void **>(&iat->u1.Function);
+      if (patch_slot(slot, replacement)) {
+        ++patched;
+      }
+    }
+  }
+  return patched;
+}
+
+// Entry point used by every "module appeared" path: install all import
+// redirects this process needs.
+void probe_cef_hooks(const char *stage);
+
+int patch_all_cef_imports(HMODULE module, const wchar_t *module_name) {
+  int patched = patch_cef_execute_process(module, module_name);
+  if (patched) {
+    probe_cef_hooks("before-load");
+  }
+  const int created = patch_libcef_import(
+      module, "cef_browser_host_create_browser",
+      reinterpret_cast<void *>(&bn_cef_create_browser_async));
+  if (created && g_real_create_browser_async == nullptr) {
+    HMODULE libcef = GetModuleHandleW(L"libcef.dll");
+    if (libcef) {
+      g_real_create_browser_async = reinterpret_cast<create_browser_async_fn>(
+          GetProcAddress(libcef, "cef_browser_host_create_browser"));
+    }
+    log_line("cef_browser_host_create_browser redirected in %ls (%d slot(s))",
+             module_name, created);
+  }
+  return patched + created;
+}
+
 int patch_cef_execute_process(HMODULE module, const wchar_t *module_name);
 
 // 閳光偓閳光偓閳光偓 payload loading 閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓
@@ -323,7 +456,7 @@ HMODULE ensure_payload_loaded() {
   log_line("payload loaded at %p (error=%lu)", payload, error);
   // The payload may itself import cef_execute_process; make sure our redirect
   // wins there as well.
-  patch_cef_execute_process(payload, kPayloadName);
+  patch_all_cef_imports(payload, kPayloadName);
   return payload;
 }
 
@@ -369,6 +502,130 @@ void maybe_delay_renderer() {
   Sleep(delay);
 }
 
+// Logs the first bytes of the libcef exports the payload is expected to hook.
+// A leading E9/FF25 means Detours (or an equivalent) owns the entry point; a
+// plain compiler prologue means the export was left untouched.
+bool address_in_module(HMODULE module, const void *address) {
+  if (!module || !address) {
+    return false;
+  }
+  const auto *base = reinterpret_cast<const unsigned char *>(module);
+  const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+  if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
+    return false;
+  }
+  const auto *nt =
+      reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
+  if (nt->Signature != IMAGE_NT_SIGNATURE) {
+    return false;
+  }
+  const auto *probe = reinterpret_cast<const unsigned char *>(address);
+  return probe >= base && probe < base + nt->OptionalHeader.SizeOfImage;
+}
+
+// Current value of a libcef import slot in `module`, i.e. what the client will
+// actually call for that symbol.
+void *libcef_iat_slot(HMODULE module, const char *import_name) {
+  if (!module || !import_name) {
+    return nullptr;
+  }
+  auto *base = reinterpret_cast<BYTE *>(module);
+  const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+  if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
+    return nullptr;
+  }
+  const auto *nt =
+      reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
+  const auto &dir =
+      nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+  if (!dir.VirtualAddress || !dir.Size) {
+    return nullptr;
+  }
+  const auto *desc = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR *>(
+      base + dir.VirtualAddress);
+  for (; desc->Name; ++desc) {
+    if (_stricmp(reinterpret_cast<const char *>(base + desc->Name),
+                 "libcef.dll") != 0) {
+      continue;
+    }
+    const auto *names = reinterpret_cast<const IMAGE_THUNK_DATA *>(
+        base + (desc->OriginalFirstThunk ? desc->OriginalFirstThunk
+                                         : desc->FirstThunk));
+    auto *iat = reinterpret_cast<IMAGE_THUNK_DATA *>(base + desc->FirstThunk);
+    for (; names->u1.AddressOfData; ++names, ++iat) {
+      if (names->u1.Ordinal & IMAGE_ORDINAL_FLAG) {
+        continue;
+      }
+      const auto *hint = reinterpret_cast<const IMAGE_IMPORT_BY_NAME *>(
+          base + names->u1.AddressOfData);
+      if (strcmp(reinterpret_cast<const char *>(hint->Name), import_name) == 0) {
+        return reinterpret_cast<void *>(iat->u1.Function);
+      }
+    }
+  }
+  return nullptr;
+}
+
+void probe_cef_hooks(const char *stage) {
+  if (!module_directory_marker_exists(L"BnBootstrap.probe")) {
+    return;
+  }
+  HMODULE libcef = GetModuleHandleW(L"libcef.dll");
+  if (!libcef) {
+    log_line("probe[%s]: libcef not loaded", stage);
+    return;
+  }
+  const char *names[] = {"cef_initialize",
+                         "cef_execute_process",
+                         "cef_browser_host_create_browser",
+                         "cef_browser_host_create_browser_sync",
+                         "cef_register_scheme_handler_factory",
+                         "cef_string_utf8_to_utf16"};
+  for (const char *name : names) {
+    FARPROC address = GetProcAddress(libcef, name);
+    if (!address) {
+      log_line("probe[%s]: %s not found", stage, name);
+      continue;
+    }
+    const auto *bytes = reinterpret_cast<const unsigned char *>(address);
+    // A leading E9 is a five byte relative jump: decode the destination so the
+    // log states whether the payload (or another hook) owns the export.
+    const unsigned char *target = nullptr;
+    if (bytes[0] == 0xE9) {
+      int32_t delta = 0;
+      memcpy(&delta, bytes + 1, sizeof(delta));
+      target = reinterpret_cast<const unsigned char *>(address) + 5 + delta;
+    }
+    bool in_payload = false;
+    bool in_libcef = false;
+    if (target) {
+      const auto *base = reinterpret_cast<const unsigned char *>(g_payload_handle);
+      if (g_payload_handle) {
+        const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+        const auto *nt =
+            reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
+        in_payload = target >= base &&
+                     target < base + nt->OptionalHeader.SizeOfImage;
+      }
+      const auto *cef_base = reinterpret_cast<const unsigned char *>(libcef);
+      const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(cef_base);
+      const auto *nt =
+          reinterpret_cast<const IMAGE_NT_HEADERS *>(cef_base + dos->e_lfanew);
+      in_libcef = target >= cef_base &&
+                  target < cef_base + nt->OptionalHeader.SizeOfImage;
+    }
+    log_line("probe[%s]: %s %02x %02x %02x %02x %02x -> %p payload=%d libcef=%d",
+             stage, name, bytes[0], bytes[1], bytes[2], bytes[3], bytes[4],
+             target, in_payload ? 1 : 0, in_libcef ? 1 : 0);
+    HMODULE ncm = GetModuleHandleW(L"cloudmusic.dll");
+    if (ncm) {
+      void *slot = libcef_iat_slot(ncm, name);
+      log_line("probe[%s]: iat %s -> %p payload=%d", stage, name, slot,
+               address_in_module(g_payload_handle, slot) ? 1 : 0);
+    }
+  }
+}
+
 extern "C" int bn_cef_execute_process(const void *args, void *app,
                                       void *sandbox) {
   // Re-entrancy guard: if the payload's own hook ever forwards back into this
@@ -398,7 +655,26 @@ extern "C" int bn_cef_execute_process(const void *args, void *app,
   if (hit <= 4) {
     log_line("forwarding cef_execute_process to %p", forward);
   }
+  probe_cef_hooks("after-load");
   const int result = forward ? forward(args, app, sandbox) : -1;
+  probe_cef_hooks("after-forward");
+
+  // The payload installs its CEF hooks from a worker thread after App::Init,
+  // so the state right after load is not conclusive: probe again later.
+  static volatile LONG probe_scheduled = 0;
+  if (InterlockedCompareExchange(&probe_scheduled, 1, 0) == 0) {
+    HANDLE thread = CreateThread(
+        nullptr, 0,
+        [](void *) -> DWORD {
+          Sleep(4000);
+          probe_cef_hooks("after-4s");
+          return 0;
+        },
+        nullptr, 0, nullptr);
+    if (thread) {
+      CloseHandle(thread);
+    }
+  }
   inside = false;
   return result;
 }
@@ -467,6 +743,7 @@ HMODULE(WINAPI *g_real_load_library_ex_w)(LPCWSTR, HANDLE, DWORD) = nullptr;
 
 HMODULE ensure_payload_loaded();
 bool module_directory_marker_exists(const wchar_t *name);
+int patch_cef_execute_process(HMODULE module, const wchar_t *module_name);
 
 HMODULE WINAPI hooked_load_library_ex_w(LPCWSTR name, HANDLE file,
                                         DWORD flags) {
@@ -478,7 +755,7 @@ HMODULE WINAPI hooked_load_library_ex_w(LPCWSTR name, HANDLE file,
     const wchar_t *base = wcsrchr(name, L'\\');
     const wchar_t *leaf = base ? base + 1 : name;
     if (_wcsicmp(leaf, L"cloudmusic.dll") == 0) {
-      patch_cef_execute_process(result, leaf);
+      patch_all_cef_imports(result, leaf);
     } else if (_wcsicmp(leaf, L"libcef.dll") == 0 &&
                module_directory_marker_exists(L"BnBootstrap.earlyload")) {
       // Experimental: load the payload the moment libcef is mapped, i.e.
@@ -627,7 +904,7 @@ void for_each_module(Fn &&fn) {
 void install_redirects() {
   for_each_module([](HMODULE module, const wchar_t *name) {
     if (is_app_module(name)) {
-      patch_cef_execute_process(module, name);
+      patch_all_cef_imports(module, name);
     }
   });
 }
@@ -834,6 +1111,10 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
   }
   return TRUE;
 }
+
+
+
+
 
 
 

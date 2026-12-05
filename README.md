@@ -99,8 +99,38 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
   `LoadLibraryW` 内部探测的残留错误码，句柄有效即成功）。
 - ❌ **渲染进程里的载荷初始化会让渲染进程终止**（见下），因此 `--renderers` 是 opt-in，
   默认只注入浏览器进程。
-- ❌ **插件 UI 尚未注入**：3.1.23 上载荷的 CEF 挂钩（`EasyCEFHooks`）没有真正生效，
-  页面里看不到 BetterNCM 入口，`betterncm://` 资源也没有被注入。这是下一步要解决的核心问题。
+- ⚠️ **插件 UI 仍未出现**：载荷的 CEF 挂钩确实装上了（见下一节），但页面里既没有
+  BetterNCM 入口，也观察不到页面侧对本地 API 的持续请求，说明注入的框架 JS 在
+  NCM 3.x 的页面上没有跑起来。
+
+### CEF 挂钩实测（`BnBootstrap.probe`）
+
+引导 DLL 里带一个探针：读取 `libcef.dll` 四个关键导出的入口字节，并把 `E9` 相对跳转
+解出目标地址，判断目标落在载荷还是 libcef 里。实测（3.1.23，载荷加载 4 秒后）：
+
+```text
+cef_initialize                     e9 ... -> 0x7FFDE2720298   payload=0  libcef=0
+cef_execute_process                e9 ... -> 0x7FFDE27202F8   payload=0  libcef=0
+cef_browser_host_create_browser    41 57 41 56 41            （未挂钩）
+cef_browser_host_create_browser_sync e9 ... -> 0x7FFDE27201D8 payload=0  libcef=0
+cef_register_scheme_handler_factory e9 ... -> 0x7FFDE2720238  payload=0  libcef=0
+```
+
+`0x7FFDE272xxxx` 不是载荷、也不是 libcef，而是 **Detours 在 libcef 附近分配的 relay
+区**：载荷（`0x7FFF0CB20000`）离 libcef（`0x7FFE226F0000`）约 3.9 GB，远超 5 字节
+`jmp rel32` 的 ±2 GB 范围，Detours 遇到这种情况会自动在目标 ±2 GB 内分配 relay 存根，
+由存根再跳到真正的 hook。所以「入口字节不是 payload」并不代表挂钩失败——**挂钩是成功的**，
+`EasyCEFHooks::InstallHooks()` 里的 `cef_initialize` / `cef_execute_process` /
+`cef_browser_host_create_browser_sync` / `cef_register_scheme_handler_factory`
+四个 Detour 都生效了。
+
+同一份探针也读 `cloudmusic.dll` 的 IAT：`cef_initialize`、`_sync`、
+`cef_register_scheme_handler_factory` 的槽位仍然指向 libcef 导出地址，也就是
+“导出入口 → Detours relay → 载荷 hook”这条链，属于正常形态。
+
+结论：注入链本身是通的；没出现 UI 的原因在框架 JS 与 NCM 3.x 页面的兼容性
+（载荷里的注入脚本用的是 2.x 的 DOM 约定，例如 `.g-sd`），而不是挂钩。
+
 
 ### 已知问题：渲染进程崩溃
 
@@ -158,8 +188,10 @@ ucrtbase.dll+0x2cd30
   | 标记文件 | 作用 |
   | --- | --- |
   | `BnBootstrap.capture` | 把客户端 stderr 重定向到 `%TEMP%\nextncm-stderr-<pid>.log`，并记录未处理 C++ 异常的调用栈 |
+  | `BnBootstrap.probe` | 打印 `libcef.dll` 关键导出的入口字节、解析 `E9` 跳转目标，并对照 `cloudmusic.dll` 的 IAT 槽位（加载后立即 + 4 秒后各一次） |
   | `BnBootstrap.slowrenderer` | 渲染进程延迟 2.5 s 再加载载荷（排查时序用） |
   | `BnBootstrap.earlyload` | `libcef.dll` 一被映射就加载载荷（实验性） |
+  | `BnBootstrap.syncshim` | 把 `cef_browser_host_create_browser`（异步）转发到已挂钩的 `_sync` 变体（实验性） |
 
   引导日志写在 `C:\betterncm\bootstrap.log`，失败时回落到 `%TEMP%\nextncm-bootstrap.log`。
 
