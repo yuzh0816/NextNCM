@@ -355,7 +355,7 @@ CEF 启动）。代价是每个渲染进程多花约 1.5 s 做自己的那轮解
   | --- | --- |
   | `BnBootstrap.capture` | 把客户端 stderr 重定向到 `%TEMP%\nextncm-stderr-<pid>.log`，并记录未处理 C++ 异常的调用栈与抛出对象 |
   | `BnBootstrap.probe` | 打印 `libcef.dll` 关键导出的入口字节、解析 `E9` 跳转目标，并对照 `cloudmusic.dll` 的 IAT 槽位（加载后立即 + 4 秒后各一次） |
-  | `BnBootstrap.rendererinject` | 挂钩 `libcef.dll!CreateProcessW`，把引导 DLL 也注入到 `--type=renderer` 子进程（实验性：载荷会在渲染进程里崩溃，见上） |
+  | `BnBootstrap.rendererinject` | 挂钩 `libcef.dll!CreateProcessW`，把引导 DLL 也注入到 `--type=renderer` 子进程（实验性：需要 `BN Compat` 1.1.2+ 兜住 `app.auto_update`，见「渲染进程载荷：崩溃已修复」） |
   | `BnBootstrap.slowrenderer` | 渲染进程延迟 2.5 s 再加载载荷（排查时序用） |
   | `BnBootstrap.earlyload` | `libcef.dll` 一被映射就加载载荷（实验性） |
   | `BnBootstrap.syncshim` | 把 `cef_browser_host_create_browser`（异步）转发到已挂钩的 `_sync` 变体（实验性） |
