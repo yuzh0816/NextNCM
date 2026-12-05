@@ -1,4 +1,4 @@
-﻿// Bootstrap injected into the NCM client (browser and renderer) processes.
+// Bootstrap injected into the NCM client (browser and renderer) processes.
 //
 // Why this DLL exists
 // -------------------
@@ -57,6 +57,7 @@
 #include <cstring>
 #include <cwchar>
 #include <intrin.h>
+#include <string>
 
 extern "C" {
 BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved);
@@ -339,8 +340,68 @@ extern "C" int bn_cef_create_browser_async(const void *window_info, void *client
   return browser ? 1 : 0;
 }
 
+// Finds the IAT slot of dll_name!import_name inside `module`.
+void *find_import_slot(HMODULE module, const char *dll_name,
+                       const char *import_name) {
+  if (!module || !dll_name || !import_name) {
+    return nullptr;
+  }
+  auto *base = reinterpret_cast<BYTE *>(module);
+  const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+  if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
+    return nullptr;
+  }
+  const auto *nt =
+      reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
+  if (nt->Signature != IMAGE_NT_SIGNATURE) {
+    return nullptr;
+  }
+  const auto &dir =
+      nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+  if (!dir.VirtualAddress || !dir.Size) {
+    return nullptr;
+  }
+  const auto *desc = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR *>(
+      base + dir.VirtualAddress);
+  for (; desc->Name; ++desc) {
+    const char *name = reinterpret_cast<const char *>(base + desc->Name);
+    if (_stricmp(name, dll_name) != 0) {
+      continue;
+    }
+    const auto *names = reinterpret_cast<const IMAGE_THUNK_DATA *>(
+        base + (desc->OriginalFirstThunk ? desc->OriginalFirstThunk
+                                         : desc->FirstThunk));
+    auto *iat = reinterpret_cast<IMAGE_THUNK_DATA *>(base + desc->FirstThunk);
+    for (; names->u1.AddressOfData; ++names, ++iat) {
+      if (names->u1.Ordinal & IMAGE_ORDINAL_FLAG) {
+        continue;
+      }
+      const auto *hint = reinterpret_cast<const IMAGE_IMPORT_BY_NAME *>(
+          base + names->u1.AddressOfData);
+      if (strcmp(reinterpret_cast<const char *>(hint->Name), import_name) == 0) {
+        return &iat->u1.Function;
+      }
+    }
+  }
+  return nullptr;
+}
+
+int patch_import(HMODULE module, const char *dll_name, const char *import_name,
+                 void *replacement) {
+  void *slot = find_import_slot(module, dll_name, import_name);
+  if (!slot) {
+    return 0;
+  }
+  return patch_slot(reinterpret_cast<void **>(slot), replacement) ? 1 : 0;
+}
+
 int patch_libcef_import(HMODULE module, const char *import_name,
                         void *replacement) {
+  return patch_import(module, "libcef.dll", import_name, replacement);
+}
+
+int patch_libcef_import_legacy(HMODULE module, const char *import_name,
+                               void *replacement) {
   if (!module || !import_name || !replacement) {
     return 0;
   }
@@ -411,6 +472,156 @@ int patch_all_cef_imports(HMODULE module, const wchar_t *module_name) {
              module_name, created);
   }
   return patched + created;
+}
+
+// ---------------------------------------------------------------------------
+// Renderer children.
+//
+// The payload installs its V8 bridge (window.betterncm_native) from the render
+// process handler, so it has to be loaded in *every* CEF child, not only in the
+// browser process. Chromium spawns those children itself, so the only place we
+// can add ourselves is the CreateProcessW call inside libcef.dll: we start the
+// child suspended, inject this DLL into it (the child then hooks its own
+// cef_execute_process before main() reaches it) and resume it.
+//
+// Marker: BnBootstrap.rendererinject.
+// ---------------------------------------------------------------------------
+typedef BOOL(WINAPI *create_process_w_fn)(
+    LPCWSTR, LPWSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD,
+    LPVOID, LPCWSTR, LPSTARTUPINFOW, LPPROCESS_INFORMATION);
+
+create_process_w_fn g_real_create_process_w = nullptr;
+volatile LONG g_child_injections = 0;
+volatile LONG g_child_failures = 0;
+
+std::wstring self_module_path() {
+  HMODULE self = nullptr;
+  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                              GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                          reinterpret_cast<LPCWSTR>(&self_module_path), &self) ||
+      !self) {
+    return {};
+  }
+  wchar_t path[MAX_PATH * 2]{};
+  const DWORD len = GetModuleFileNameW(self, path, MAX_PATH * 2);
+  if (len == 0 || len >= MAX_PATH * 2) {
+    return {};
+  }
+  return std::wstring(path, len);
+}
+
+bool inject_into_suspended_child(HANDLE process, const std::wstring &dll) {
+  if (!process || dll.empty()) {
+    return false;
+  }
+  const SIZE_T bytes = (dll.size() + 1) * sizeof(wchar_t);
+  void *remote = VirtualAllocEx(process, nullptr, bytes,
+                                MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+  if (!remote) {
+    log_line("child inject: VirtualAllocEx failed (%lu)", GetLastError());
+    return false;
+  }
+  bool ok = false;
+  SIZE_T written = 0;
+  if (!WriteProcessMemory(process, remote, dll.c_str(), bytes, &written)) {
+    log_line("child inject: WriteProcessMemory failed (%lu)", GetLastError());
+  } else {
+    auto load = reinterpret_cast<LPTHREAD_START_ROUTINE>(GetProcAddress(
+        GetModuleHandleW(L"kernel32.dll"), "LoadLibraryW"));
+    if (!load) {
+      log_line("child inject: no LoadLibraryW");
+    } else {
+      HANDLE thread =
+          CreateRemoteThread(process, nullptr, 0, load, remote, 0, nullptr);
+      if (!thread) {
+        log_line("child inject: CreateRemoteThread failed (%lu)",
+                 GetLastError());
+      } else {
+        WaitForSingleObject(thread, 15000);
+        DWORD code = 0;
+        GetExitCodeThread(thread, &code);
+        ok = code != 0 && code != STILL_ACTIVE;
+        if (!ok) {
+          log_line("child inject: LoadLibraryW returned %lu", code);
+        }
+        CloseHandle(thread);
+      }
+    }
+  }
+  if (ok) {
+    VirtualFreeEx(process, remote, 0, MEM_RELEASE);
+  }
+  return ok;
+}
+
+extern "C" BOOL WINAPI bn_create_process_w(
+    LPCWSTR application, LPWSTR command_line, LPSECURITY_ATTRIBUTES process_attr,
+    LPSECURITY_ATTRIBUTES thread_attr, BOOL inherit_handles, DWORD flags,
+    LPVOID environment, LPCWSTR current_directory, LPSTARTUPINFOW startup_info,
+    LPPROCESS_INFORMATION process_info) {
+  if (!g_real_create_process_w) {
+    return FALSE;
+  }
+  const bool wanted =
+      command_line && wcsstr(command_line, L"--type=renderer") != nullptr &&
+      module_directory_marker_exists(L"BnBootstrap.rendererinject");
+  if (!wanted) {
+    return g_real_create_process_w(application, command_line, process_attr,
+                                   thread_attr, inherit_handles, flags,
+                                   environment, current_directory, startup_info,
+                                   process_info);
+  }
+
+  const BOOL caller_suspended = (flags & CREATE_SUSPENDED) != 0;
+  const BOOL ok = g_real_create_process_w(
+      application, command_line, process_attr, thread_attr, inherit_handles,
+      flags | CREATE_SUSPENDED, environment, current_directory, startup_info,
+      process_info);
+  if (!ok || !process_info) {
+    return ok;
+  }
+
+  const std::wstring dll = self_module_path();
+  const bool injected = inject_into_suspended_child(process_info->hProcess, dll);
+  const LONG count = InterlockedIncrement(&g_child_injections);
+  if (!injected) {
+    InterlockedIncrement(&g_child_failures);
+  }
+  if (count <= 8 || !injected) {
+    log_line("renderer child pid=%lu injected=%d (%ld total, %ld failed)",
+             process_info->dwProcessId, injected ? 1 : 0, count,
+             g_child_failures);
+  }
+  if (!caller_suspended) {
+    ResumeThread(process_info->hThread);
+  }
+  return TRUE;
+}
+
+// Installs the CreateProcessW redirect in `module`. libcef.dll is included on
+// purpose: it is the component that actually spawns the renderer children.
+int patch_process_creation(HMODULE module, const wchar_t *module_name) {
+  if (!module) {
+    return 0;
+  }
+  const bool app = is_app_module(module_name);
+  const bool cef = module_name && _wcsicmp(module_name, L"libcef.dll") == 0;
+  if (!app && !cef) {
+    return 0;
+  }
+  auto **slot = reinterpret_cast<void **>(
+      find_import_slot(module, "kernel32.dll", "CreateProcessW"));
+  if (!slot) {
+    return 0;
+  }
+  if (!g_real_create_process_w) {
+    g_real_create_process_w = reinterpret_cast<create_process_w_fn>(*slot);
+  }
+  if (!patch_slot(slot, reinterpret_cast<void *>(&bn_create_process_w))) {
+    return 0;
+  }
+  log_line("CreateProcessW hooked in %ls", module_name);
+  return 1;
 }
 
 int patch_cef_execute_process(HMODULE module, const wchar_t *module_name);
@@ -756,16 +967,18 @@ HMODULE WINAPI hooked_load_library_ex_w(LPCWSTR name, HANDLE file,
     const wchar_t *leaf = base ? base + 1 : name;
     if (_wcsicmp(leaf, L"cloudmusic.dll") == 0) {
       patch_all_cef_imports(result, leaf);
-    } else if (_wcsicmp(leaf, L"libcef.dll") == 0 &&
-               module_directory_marker_exists(L"BnBootstrap.earlyload")) {
-      // Experimental: load the payload the moment libcef is mapped, i.e.
-      // before cloudmusic.dll calls cef_initialize. Chromium's loader lock is
-      // held by this thread, so a recursive LoadLibrary on the same thread is
-      // legal here.
-      static volatile LONG once = 0;
-      if (InterlockedCompareExchange(&once, 1, 0) == 0) {
-        log_line("libcef mapped, loading payload early");
-        ensure_payload_loaded();
+    } else if (_wcsicmp(leaf, L"libcef.dll") == 0) {
+      patch_process_creation(result, leaf);
+      if (module_directory_marker_exists(L"BnBootstrap.earlyload")) {
+        // Experimental: load the payload the moment libcef is mapped, i.e.
+        // before cloudmusic.dll calls cef_initialize. Chromium's loader lock is
+        // held by this thread, so a recursive LoadLibrary on the same thread is
+        // legal here.
+        static volatile LONG once = 0;
+        if (InterlockedCompareExchange(&once, 1, 0) == 0) {
+          log_line("libcef mapped, loading payload early");
+          ensure_payload_loaded();
+        }
       }
     }
   }
@@ -851,10 +1064,15 @@ void NTAPI on_dll_notification(ULONG reason, const DllNotificationData *data,
   const wchar_t *name =
       data->BaseDllName && data->BaseDllName->Buffer ? data->BaseDllName->Buffer
                                                      : L"";
+  if (_wcsicmp(name, L"libcef.dll") == 0) {
+    patch_process_creation(reinterpret_cast<HMODULE>(data->DllBase), name);
+    return;
+  }
   if (!is_app_module(name)) {
     return;
   }
   patch_cef_execute_process(reinterpret_cast<HMODULE>(data->DllBase), name);
+  patch_process_creation(reinterpret_cast<HMODULE>(data->DllBase), name);
 }
 
 // 閳光偓閳光偓閳光偓 module enumeration 閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓閳光偓
@@ -906,6 +1124,7 @@ void install_redirects() {
     if (is_app_module(name)) {
       patch_all_cef_imports(module, name);
     }
+    patch_process_creation(module, name);
   });
 }
 

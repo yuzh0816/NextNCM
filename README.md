@@ -120,13 +120,60 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
 - ✅ 在 `3.1.23.204814` 上可稳定激活并注入浏览器进程：载荷加载成功
   （`payload loaded at 0x…`），BetterNCM 原生侧启动，本地 HTTP API 监听
   `127.0.0.1:<port>`，客户端可正常播放、正常退出，无崩溃弹窗。
-- ✅ 引导 DLL 可以在渲染进程里同样加载载荷（`payload loaded … (error=2)` 是
-  `LoadLibraryW` 内部探测的残留错误码，句柄有效即成功）。
-- ❌ **渲染进程里的载荷初始化会让渲染进程终止**（见下），因此 `--renderers` 是 opt-in，
-  默认只注入浏览器进程。
-- ⚠️ **插件 UI 仍未出现**：载荷的 CEF 挂钩确实装上了（见下一节），但页面里既没有
-  BetterNCM 入口，也观察不到页面侧对本地 API 的持续请求，说明注入的框架 JS 在
-  NCM 3.x 的页面上没有跑起来。
+- ✅ **BetterNCM 入口按钮出现了**，点一下打开管理面板：头部 `BetterNCM 1.3.4` 与
+  「打开插件文件夹 / 打开控制台 / 重载插件」，左侧列出 `PluginMarket`、`BN Compat`、
+  `BN Probe`，右侧渲染所选插件的界面；再点一下关闭。入口按钮紧挨着顶栏的皮肤图标
+  （皮肤 ↔ 窗口按钮之间的空隙），不会推动原生布局。
+- ✅ **插件市场能正常打开**：`扩展` / `主题` 分栏、搜索框、排序按钮、插件卡片列表
+  （InFlinkers、InFlink、RefinedNowPlayingNext、BGEnhanced…）都渲染出来了。
+  默认源 `raw.gitcode.com` 在本机返回 `403 Forbidden`，`BN Compat` 会把失效镜像
+  透明改写到 `https://ncm.enlysure.com/`（同一份 packed-plugins 仓库），所以列表能加载。
+- ⚠️ 部分插件卡片的预览图显示「无法预览」：预览图仍指向失效的 gitcode 源，只影响缩略图，
+  不影响列表与安装入口。
+- ❌ 渲染进程里的载荷初始化会让渲染进程终止（见“已知问题：渲染进程崩溃”），因此载荷
+  只注入浏览器进程，页面侧的原生桥由 `BN Compat` 插件补齐。
+
+### 插件 UI 之前为什么出不来（已定位并修复）
+
+三个独立问题叠在一起，缺任意一个面板都出不来：
+
+1. **`disable_list.txt` 把所有插件禁了。**
+   `%LOCALAPPDATA%\BetternCM\disable_list.txt` 里有一行 `PluginMarket`，载荷的
+   `extractPackedPlugins()` 读到同 slug 就 `continue`，于是 `plugins_runtime` 是空的，
+   框架 JS 拿到的插件表也是空的。清空这个文件即可（`tools\install-plugins.ps1` 会自动清）。
+2. **渲染进程里没有原生桥，框架渲染第一步就抛异常。**
+   框架的 `ya()` 先 `betterncm_native.fs.readDir("./plugins_runtime")` 扫插件，`cn()`
+   再 `ReactDOM.render` 管理面板；而 `window.betterncm_native` 只由载荷的**渲染进程**
+   render-process handler（`process_context()`）安装。载荷在浏览器进程里跑得再正常，
+   页面上 `typeof betterncm_native === "undefined"`，`ReactDOM.render` 抛 `TypeError`，
+   `.better-ncm-manager` 永远建不出来，绑在入口图标上的点击监听也一起没装——表现就是
+   “按钮点了没反应”。
+   修法：`plugins/bn-compat` 用同步 XHR 把 `app.version`、`fs.exists`、`fs.readDir`、
+   `fs.readFileText`、`fs.getProperties`、`fs.watchDirectory`、`app.restart`、
+   `app.reloadIgnoreCache` 按原生签名实现一遍（框架 + 插件市场总共只用到这几个），
+   走载荷自己的 HTTP API。真桥存在时脚本直接 `return`，不覆盖原生实现。
+3. **入口按钮插错了容器。**
+   框架把克隆出来的图标 `appendChild` 到设置图标的父节点；3.1.23 的图标行
+   （`MiniModeIconBar_`，90×20）已经被三个 20px 徽标占满，且外层 `IconBar_`
+   （200×36）容不下第四个，于是图标被挤到第二行、浮在内容区上方，连带把窗口按钮
+   也挤下去。`BN Compat` 在页面里每 500 ms 校正一次：把入口移动到 `<body>`、
+   `position:fixed` 到皮肤图标与窗口按钮组之间的空隙（18×18），完全不参与原生布局，
+   并补一个“只在框架监听缺失时才生效”的点击兜底（捕获阶段快照 + 冒泡阶段比对，
+   避免和框架自己的监听互相抵消）。
+4. 另外 `BN Compat` 还接管了插件市场的镜像：`raw.gitcode.com` / `raw.githubusercontent.com` /
+   `github.com/…/raw` / `bncm-plugin.microblock.cc` 这几个源在本机都不可用（403 或超时），
+   脚本把 `fetch` 里指向它们的 URL 改写到 `https://ncm.enlysure.com/`，失败再退到
+   `https://ghfast.top/<github raw>`。
+
+### 插件安装
+
+```text
+& .\tools\install-plugins.ps1                 # 装 bn-compat（必需），并清空 disable_list.txt
+& .\tools\install-plugins.ps1 -Diagnostics    # 同时装 bn-probe（诊断用，会写 bnprobe.txt）
+```
+
+`bn-compat` 只是适配层的补丁：等载荷能自己判断进程角色（渲染进程不跑
+`App::Init()` 的插件扫描）之后，它就可以删掉，届时真桥会接管、脚本自动让位。
 
 ### CEF 挂钩实测（`BnBootstrap.probe`）
 
@@ -153,27 +200,28 @@ cef_register_scheme_handler_factory e9 ... -> 0x7FFDE2720238  payload=0  libcef=
 `cef_register_scheme_handler_factory` 的槽位仍然指向 libcef 导出地址，也就是
 “导出入口 → Detours relay → 载荷 hook”这条链，属于正常形态。
 
-结论：注入链本身是通的；没出现 UI 的原因在框架 JS 与 NCM 3.x 页面的兼容性
-（载荷里的注入脚本用的是 2.x 的 DOM 约定，例如 `.g-sd`），而不是挂钩。
-
+结论：注入链本身是通的；之前没出现 UI 的原因是页面侧缺 `betterncm_native`（见上一节），
+不是挂钩。
 
 ### 已知问题：渲染进程崩溃
 
-带上 `--renderers` 时，约 1 秒后渲染进程被终止，客户端弹出
-“云音乐进程崩溃，程序将终止运行”。用 `tools/ncm-debug.exe` 抓到的一手证据：
+引导 DLL 已经能把**渲染进程**也注进去（`libcef.dll` 的 `CreateProcessW` 被重定向：先
+`CREATE_SUSPENDED` 起子进程，注入 `BnBootstrap.dll`，再 `ResumeThread`；日志里能看到
+`renderer child pid=… injected=1`，子进程里 `cef_execute_process` 同样被截获、
+`payload loaded`）。但载荷一进去就会把渲染进程带走：
 
 ```text
-[dbg 44296] exception 0x80000003 first=1 at BetterNCMII+0x425a3
-[dbg 44296] exception 0xc0000005 first=1 at BetterNCMII+0x425a9
+[23:30:42 pid=46684] payload loaded at 00007FFF1FE30000 (error=2)
+[23:30:43 pid=46684] exception 0xe06d7363 at KERNELBASE.dll+0xc56ca
 ```
 
-引导 DLL 的向量化异常处理器记录了 C++ 异常（`0xE06D7363`）的调用栈：
+调用栈（`BnBootstrap.capture` 记录）指向载荷的插件扫描 / 服务初始化线程：
 
 ```text
 VCRUNTIME140.dll+0x55a9        <- _CxxThrowException
-BetterNCMII.dll+0x425a3        <- throw 点（noreturn 调用后的 int3 填充）
-BetterNCMII.dll+0x3c8d7
-BetterNCMII.dll+0x3b707
+BetterNCMII.dll+0x2461
+BetterNCMII.dll+0x18685
+BetterNCMII.dll+0x2bcad
 BetterNCMII.dll+0x535f4        <- 引用 "plugins.json" / "manifest.json" /
                                   "directory_iterator::directory_iterator"
 BetterNCMII.dll+0x5ea03        <- 线程入口
@@ -185,6 +233,9 @@ ucrtbase.dll+0x2cd30
 `std::terminate`。清空 `plugins` 目录、预建 `plugins_runtime\tmp`、延迟 2.5 s 再加载
 都不能避免，说明不是插件数据或时序问题，而是载荷自身的进程角色判断缺失。
 
+因此渲染进程注入是 **opt-in 的实验特性**：在 `BnBootstrap.dll` 同目录放
+`BnBootstrap.rendererinject` 才会开启，默认关闭。
+
 修法只有两条，都需要能重新构建载荷（本机没有 `BetterNCMII.dll` 的源码工程，
 只有 `C:\betterncm\v2_*.cpp` 里的反编译参考）：
 
@@ -193,19 +244,19 @@ ucrtbase.dll+0x2cd30
 
 ### 下一步（需要重建 `BetterNCMII.dll`）
 
-按优先级，四处改动就能让 3.1.23 上真正可用（参考 `C:\betterncm\v2_*.cpp` 里的函数名）：
+要彻底摆脱适配插件，载荷侧需要这几处改动（参考 `C:\betterncm\v2_*.cpp` 里的函数名）：
 
 1. **进程角色保护**：`App::Init()` 开头判 `--type=` 命令行，非浏览器进程只装
    CEF 挂钩（`EasyCEFHooks::InstallHooks()`）后直接返回，不跑
-   `extractPackedPlugins()` / `loadAll()` / `create_server()`。这一条同时修掉渲染进程崩溃。
-2. **异步创建 API**：`InstallHooks()` 里补 `cef_browser_host_create_browser`（现在只
-   hook 了 `_sync`），否则走异步创建的客户端拿不到 `on_load_start`。
-3. **3.x DOM 适配**：`App::Init()` 里注入的 `fix_window_position.js` / `fix_nav_disappear.js`
-   以及框架的挂载点用 2.x 的 `.g-sd` 约定，需要在 3.1.23 的页面上重新取选择器
-   （用 `tools/ncm-debug.exe` 拿不到 DOM，可临时挂 `--remote-debugging-port` 或用一个
-   `startup_script.js` 插件把 `document.querySelectorAll` 的结果回传）。
-4. **异常收口**：`App::Init()`、`PluginManager::loadAll()`、`Plugin Remote Tasks`
+   `extractPackedPlugins()` / `loadAll()` / `create_server()`。这一条同时修掉渲染进程崩溃，
+   修好之后渲染进程就能自己装 `betterncm_native`，`bn-compat` 的原生桥 shim 会自动让位。
+2. **异常收口**：`App::Init()`、`PluginManager::loadAll()`、`Plugin Remote Tasks`
    线程都加 `try/catch`，避免单个插件/单次网络失败把整个进程带走。
+3. **3.x DOM 归位**：框架挂载入口时用设置图标的父节点做宿主，3.1.23 里那层是
+   `DIV.cmd-badge`，应该改为插进顶栏图标条（`[class^="IconBar_"]`）。目前由 `bn-compat`
+   在页面侧每 500 ms 纠正一次。
+4. **插件源更新**：`PluginMarket` 的内置源 `raw.gitcode.com` / `raw.githubusercontent.com`
+   在本机不可用，建议把默认源换成可用的镜像（当前 `bn-compat` 用 `fetch` 改写顶住）。
 
 ### 诊断工具
 
@@ -228,8 +279,9 @@ ucrtbase.dll+0x2cd30
 
   | 标记文件 | 作用 |
   | --- | --- |
-  | `BnBootstrap.capture` | 把客户端 stderr 重定向到 `%TEMP%\nextncm-stderr-<pid>.log`，并记录未处理 C++ 异常的调用栈 |
+  | `BnBootstrap.capture` | 把客户端 stderr 重定向到 `%TEMP%\nextncm-stderr-<pid>.log`，并记录未处理 C++ 异常的调用栈与抛出对象 |
   | `BnBootstrap.probe` | 打印 `libcef.dll` 关键导出的入口字节、解析 `E9` 跳转目标，并对照 `cloudmusic.dll` 的 IAT 槽位（加载后立即 + 4 秒后各一次） |
+  | `BnBootstrap.rendererinject` | 挂钩 `libcef.dll!CreateProcessW`，把引导 DLL 也注入到 `--type=renderer` 子进程（实验性：载荷会在渲染进程里崩溃，见上） |
   | `BnBootstrap.slowrenderer` | 渲染进程延迟 2.5 s 再加载载荷（排查时序用） |
   | `BnBootstrap.earlyload` | `libcef.dll` 一被映射就加载载荷（实验性） |
   | `BnBootstrap.syncshim` | 把 `cef_browser_host_create_browser`（异步）转发到已挂钩的 `_sync` 变体（实验性） |
@@ -251,7 +303,10 @@ build\launcher-test\build-bootstrap.bat  # -> build\test-payload\BnBootstrap.dll
 
 ```text
 src/launcher/launcher.cc              # 激活、注入、进程跟踪、状态查询
-src/launcher/bootstrap/bn_bootstrap.cc# 引导 DLL：IAT 重定向 + 载荷加载 + 诊断
+src/launcher/bootstrap/bn_bootstrap.cc# 引导 DLL：IAT 重定向 + 载荷加载 + 子进程注入 + 诊断
+plugins/bn-compat                     # 适配插件：原生桥 shim + 入口按钮归位 + 市场镜像改写
+plugins/bn-probe                      # 诊断插件：把页面 DOM 状态写进 bnprobe.txt
+tools/install-plugins.ps1             # 把上面两个插件装进 %LOCALAPPDATA%\BetternCM\plugins
 tools/ncm-debug.cc                    # 多进程调试器
 tools/pe-near.js                      # PE 字符串引用分析
 tools/install-shortcut.ps1            # 创建桌面快捷方式
@@ -260,6 +315,7 @@ tools/install-shortcut.ps1            # 创建桌面快捷方式
 ## 兼容性 / Compatibility
 
 - 已验证目标客户端：网易云音乐 3.1.23.204814（Microsoft Store / MSIX 全信任包，x64，CEF 91.0.4472.169）。
-- 激活与注入：`IApplicationActivationManager` 按 AUMID 激活 → 浏览器进程主线程注入引导 DLL → 在
+- 激活与注入：`IApplicationActivationManager` 按 AUMID 激活 → 浏览器进程注入引导 DLL → 在
   `cef_execute_process` 时机加载载荷；GPU/utility 进程跳过，渲染进程默认跳过（见“已知问题”）。
-- 插件运行时：载荷原生侧可加载并起本地 API，但 3.1.23 上插件 UI / `betterncm://` 注入尚未生效。
+- 插件运行时：管理面板与插件市场在 3.1.23 上可用（依赖 `plugins/bn-compat` 补齐页面侧原生桥）；
+  `betterncm://` 一类由载荷渲染进程 handler 提供的协议仍然不可用。

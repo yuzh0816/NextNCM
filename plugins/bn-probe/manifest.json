@@ -1,0 +1,10 @@
+{
+    "manifest_version": 1,
+    "name": "BN Probe",
+    "slug": "BnProbe",
+    "version": "1.0.0",
+    "author": "nextncm",
+    "description": "Reports the injected BetterNCM button/panel state into datapath/bnprobe.txt",
+    "ncm3-compatible": true,
+    "startup_script": "startup_script.js"
+}
