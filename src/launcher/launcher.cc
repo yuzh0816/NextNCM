@@ -975,7 +975,69 @@ void print_usage() {
 
 } // namespace
 
-int wmain(int argc, wchar_t **argv) {
+// The windowed build has no console: send stdout/stderr to a log file so the
+// launcher still leaves a trace when started from a shortcut.
+void ensure_output_target() {
+  if (GetConsoleWindow() != nullptr) {
+    return;
+  }
+  wchar_t temp[MAX_PATH] = {};
+  if (!GetTempPathW(MAX_PATH, temp)) {
+    return;
+  }
+  // A windowed process has no console, so send the usual printf traffic to a
+  // log file instead of letting it disappear.
+  std::wstring path = std::wstring(temp) + L"nextncm-launcher.log";
+  FILE *stream = nullptr;
+  if (_wfreopen_s(&stream, path.c_str(), L"a", stdout) == 0 && stream) {
+    _wfreopen_s(&stream, path.c_str(), L"a", stderr);
+    // freopen resets the buffering mode; a launcher that stays alive would
+    // otherwise keep its log empty until it exits.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+  }
+}
+
+// Brings the already-running client to the foreground, so the shortcut behaves
+// like "open the app" even when it is minimised or behind other windows.
+void focus_client_window() {
+  struct Context {
+    DWORD pid;
+    HWND hwnd;
+  } context{0, nullptr};
+
+  for (DWORD pid : find_pids(kClientExe)) {
+    if (classify_command_line(process_command_line(pid)) !=
+        ProcessKind::Browser) {
+      continue;
+    }
+    context.pid = pid;
+    context.hwnd = nullptr;
+    EnumWindows(
+        [](HWND hwnd, LPARAM param) -> BOOL {
+          auto *ctx = reinterpret_cast<Context *>(param);
+          DWORD owner = 0;
+          GetWindowThreadProcessId(hwnd, &owner);
+          if (owner != ctx->pid || !IsWindowVisible(hwnd) ||
+              GetWindow(hwnd, GW_OWNER) != nullptr) {
+            return TRUE;
+          }
+          ctx->hwnd = hwnd;
+          return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&context));
+    if (!context.hwnd) {
+      continue;
+    }
+    if (IsIconic(context.hwnd)) {
+      ShowWindow(context.hwnd, SW_RESTORE);
+    }
+    SetForegroundWindow(context.hwnd);
+    return;
+  }
+}
+
+int run(int argc, wchar_t **argv) {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   fs::path ncm_override;
   // The payload's renderer-side init currently terminates the renderer, which
@@ -1177,6 +1239,9 @@ int wmain(int argc, wchar_t **argv) {
     std::set<DWORD> done;
     for (DWORD pid : existing) {
       ProcessKind kind = classify_command_line(process_command_line(pid));
+      if (kind == ProcessKind::Renderer && skip_renderers) {
+        continue;
+      }
       if (kind != ProcessKind::Browser && kind != ProcessKind::Renderer) {
         continue;
       }
@@ -1199,6 +1264,7 @@ int wmain(int argc, wchar_t **argv) {
     if (injected == 0) {
       return 1;
     }
+    focus_client_window();
     run_follow(done, browser_injectee, renderer_injectee, use_bootstrap,
                skip_renderers, follow_seconds);
     return 0;
@@ -1299,3 +1365,22 @@ int wmain(int argc, wchar_t **argv) {
 
 
 
+
+int wmain(int argc, wchar_t **argv) {
+  ensure_output_target();
+  const bool headless = GetConsoleWindow() == nullptr;
+  const int rc = run(argc, argv);
+  if (rc != 0 && headless) {
+    wchar_t note[MAX_PATH] = {};
+    wchar_t temp[MAX_PATH] = {};
+    if (GetTempPathW(MAX_PATH, temp)) {
+      swprintf_s(note, L"%snextncm-launcher.log", temp);
+    }
+    std::wstring message =
+        L"网易云音乐启动或注入失败。\n\n日志：";
+    message += note[0] ? note : L"(不可用)";
+    MessageBoxW(nullptr, message.c_str(), L"BetterNCM 启动器",
+                MB_ICONERROR | MB_OK);
+  }
+  return rc;
+}

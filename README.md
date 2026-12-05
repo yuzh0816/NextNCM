@@ -90,6 +90,31 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
 [nextncm] 1/3 process(es) have the bootstrap loaded
 ```
 
+### 桌面快捷方式
+
+想双击就打开“已经注入好”的客户端，先构建两个产物，再执行一次：
+
+```text
+& .\tools\install-shortcut.ps1
+```
+
+它会在桌面创建 `网易云音乐 (BetterNCM).lnk`：
+
+| 项 | 值 |
+| --- | --- |
+| 目标 | `build\launcher-test\nextncm-launcherw.exe`（窗口版，无控制台窗口） |
+| 参数 | `--bootstrap "<仓库>\build\test-payload\BnBootstrap.dll"` |
+| 图标 | `build\launcher-test\ncm.ico`（从 `cloudmusic.exe` 提取） |
+
+行为：
+
+- 客户端**没在跑** → 通过 AUMID 激活，并在 `cef_execute_process` 上注入（挂钩时机正确）；
+- 客户端**已在跑** → 只补注入浏览器进程，然后把窗口提到前台，不会碰渲染进程；
+- 窗口版没有控制台，日志写到 `%TEMP%\nextncm-launcher.log`；
+- 启动或注入失败时会弹一个错误框，不会静默退出。
+
+移动仓库或换机器后重新跑一次脚本即可（图标缺失时会自动重新提取）。
+
 ### 当前状态（实测）
 
 - ✅ 在 `3.1.23.204814` 上可稳定激活并注入浏览器进程：载荷加载成功
@@ -216,7 +241,7 @@ ucrtbase.dll+0x2cd30
 需要 MSVC 2022（x64 Native Tools）与 CMake；启动器是单文件 C++17，不依赖 xmake：
 
 ```text
-build\launcher-test\build.bat            # -> build\launcher-test\nextncm-launcher.exe
+build\launcher-test\build.bat            # -> nextncm-launcher.exe（控制台） + nextncm-launcherw.exe（窗口版，快捷方式用）
 build\launcher-test\build-bootstrap.bat  # -> build\test-payload\BnBootstrap.dll
 ```
 
@@ -229,6 +254,7 @@ src/launcher/launcher.cc              # 激活、注入、进程跟踪、状态�
 src/launcher/bootstrap/bn_bootstrap.cc# 引导 DLL：IAT 重定向 + 载荷加载 + 诊断
 tools/ncm-debug.cc                    # 多进程调试器
 tools/pe-near.js                      # PE 字符串引用分析
+tools/install-shortcut.ps1            # 创建桌面快捷方式
 ```
 
 ## 兼容性 / Compatibility
