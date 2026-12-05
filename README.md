@@ -19,6 +19,173 @@
 > Both English and Chinese issues are accepted.
 > Issue 中使用中文或英文均可
 
-## 文档/使用方法
+## 网易云音乐 3.x 注入适配 / NetEase Cloud Music 3.x
 
-待完善
+本仓库的 `src/launcher` 是针对**最新版网易云音乐（MSIX / Microsoft Store 版）**的注入启动器，
+用于把 BetterNCM 1.3.4 的原生载荷（`BetterNCMII.dll`）送进客户端进程。
+
+### 目标客户端
+
+| 项目 | 值 |
+| --- | --- |
+| 客户端版本 | `3.1.23.204814` |
+| Store 包 | `1F8B0F94.122165AE053F_3.1.23.0_x64__j2p0p5q0044a6` |
+| Store bundle | `1F8B0F94.122165AE053F_2025.1208.647.0_neutral_~_j2p0p5q0044a6`（2025-12-17 更新，即当前最新稳定版） |
+| AUMID | `1F8B0F94.122165AE053F_j2p0p5q0044a6!CLOUDMUSIC` |
+| CEF / Chromium | `91.0.4472.169`（`libcef.dll`，155 MB） |
+
+Store 包名是伪装的（`1F8B0F94...` 而不是 `CloudMusic`），所以 `Get-AppxPackage *NetEase*` 找不到，
+启动器改为直接读注册表 `…\AppModel\Repository\Packages` 定位
+`…\VFS\ProgramFilesX86\Netease\CloudMusic\cloudmusic.exe`。
+
+### 为什么不能再用 `msimg32.dll` 代理
+
+1.3.4 的原版安装方式是往客户端安装目录放一个 `msimg32.dll`。3.x 是 MSIX 包，
+安装目录在 `WindowsApps` 下只读，且系统 DLL 搜索顺序里 `System32` 优先，
+这条路径在 3.x 上不可用，因此改为 **外部启动器 + 引导 DLL** 的注入方式。
+
+### 工作方式
+
+```
+nextncm-launcher.exe          # 激活 + 注入 + 跟踪子进程
+├─ BnBootstrap.dll            # 注入到 cloudmusic.exe 的引导 DLL
+└─ BetterNCMII.dll            # BetterNCM 1.3.4 原生载荷（与引导 DLL 同目录）
+```
+
+1. 启动器用 `IApplicationActivationManager` 按 AUMID 激活客户端（MSIX 的 exe 不能直接
+   `CreateProcess`，会返回 `ACCESS_DENIED`）。
+2. 进程出现后按命令行分类（`--type=renderer` / `gpu-process` / 无 type = 浏览器进程），
+   对浏览器进程做主线程劫持注入：`SuspendThread` → `GetThreadContext` → 把 RIP 改到远程
+   stub 调用 `LoadLibraryW("BnBootstrap.dll")` → 还原 CONTEXT。
+3. `BnBootstrap.dll` 在 `cloudmusic.dll` 导入表里把 `cef_execute_process` 的 IAT 槽
+   替换成自己的 thunk（同时用 `LoadLibraryExW` IAT hook 和 `LdrRegisterDllNotification`
+   做兜底）。NCM 调 `cef_execute_process` 时 thunk 先 `LoadLibrary` 同目录的
+   `BetterNCMII.dll`，再把调用转发给 `libcef.dll` 里重新解析的 `cef_execute_process`
+   （此时载荷的 Detours hook 已经挂在导出函数入口上）。这个时机在 **libcef 已映射、
+   CEF 尚未初始化** 之间，是载荷能正常挂钩的最早安全点。
+
+> DllMain 里**不**加载载荷：那时 `libcef.dll` 还没映射，载荷的 CEF 挂钩会全部落空；
+> 而且 DllMain 处于 loader lock 下，加载其它 DLL 有死锁风险。
+
+### 用法
+
+```text
+nextncm-launcher                                   # 激活 + 注入浏览器进程（默认）
+nextncm-launcher --status                          # 打印每个客户端进程的 bootstrap/payload 状态
+nextncm-launcher --detect                          # 只打印检测到的客户端路径
+nextncm-launcher --attach                          # 注入已在运行的客户端
+nextncm-launcher --follow 30                       # 启动后跟踪子进程 30 秒
+nextncm-launcher --bootstrap <path>                # 指定引导 DLL（载荷取同目录的 BetterNCMII.dll）
+nextncm-launcher --renderers                       # 同时注入渲染进程（见下方“已知问题”）
+nextncm-launcher --log <file>                      # 捕获客户端 stdout/stderr
+```
+
+`--status` 是最快的自检手段，不需要截图：
+
+```text
+[nextncm] 3 client process(es)
+[nextncm] pid 39652  browser   bootstrap=yes payload=yes
+[nextncm] pid 34044  gpu       bootstrap=no  payload=no
+[nextncm] pid 11332  renderer  bootstrap=no  payload=no
+[nextncm] 1/3 process(es) have the bootstrap loaded
+```
+
+### 当前状态（实测）
+
+- ✅ 在 `3.1.23.204814` 上可稳定激活并注入浏览器进程：载荷加载成功
+  （`payload loaded at 0x…`），BetterNCM 原生侧启动，本地 HTTP API 监听
+  `127.0.0.1:<port>`，客户端可正常播放、正常退出，无崩溃弹窗。
+- ✅ 引导 DLL 可以在渲染进程里同样加载载荷（`payload loaded … (error=2)` 是
+  `LoadLibraryW` 内部探测的残留错误码，句柄有效即成功）。
+- ❌ **渲染进程里的载荷初始化会让渲染进程终止**（见下），因此 `--renderers` 是 opt-in，
+  默认只注入浏览器进程。
+- ❌ **插件 UI 尚未注入**：3.1.23 上载荷的 CEF 挂钩（`EasyCEFHooks`）没有真正生效，
+  页面里看不到 BetterNCM 入口，`betterncm://` 资源也没有被注入。这是下一步要解决的核心问题。
+
+### 已知问题：渲染进程崩溃
+
+带上 `--renderers` 时，约 1 秒后渲染进程被终止，客户端弹出
+“云音乐进程崩溃，程序将终止运行”。用 `tools/ncm-debug.exe` 抓到的一手证据：
+
+```text
+[dbg 44296] exception 0x80000003 first=1 at BetterNCMII+0x425a3
+[dbg 44296] exception 0xc0000005 first=1 at BetterNCMII+0x425a9
+```
+
+引导 DLL 的向量化异常处理器记录了 C++ 异常（`0xE06D7363`）的调用栈：
+
+```text
+VCRUNTIME140.dll+0x55a9        <- _CxxThrowException
+BetterNCMII.dll+0x425a3        <- throw 点（noreturn 调用后的 int3 填充）
+BetterNCMII.dll+0x3c8d7
+BetterNCMII.dll+0x3b707
+BetterNCMII.dll+0x535f4        <- 引用 "plugins.json" / "manifest.json" /
+                                  "directory_iterator::directory_iterator"
+BetterNCMII.dll+0x5ea03        <- 线程入口
+ucrtbase.dll+0x2cd30
+```
+
+即载荷的 `App::Init()`（`extractPackedPlugins()` / `loadAll()`）在**每个进程**都会跑，
+在渲染进程里抛出的 `std::filesystem::filesystem_error` 没有被捕获，线程直接
+`std::terminate`。清空 `plugins` 目录、预建 `plugins_runtime\tmp`、延迟 2.5 s 再加载
+都不能避免，说明不是插件数据或时序问题，而是载荷自身的进程角色判断缺失。
+
+修法只有两条，都需要能重新构建载荷（本机没有 `BetterNCMII.dll` 的源码工程，
+只有 `C:\betterncm\v2_*.cpp` 里的反编译参考）：
+
+1. 在 `App::Init()` 里判断 `IsBrowserProcess()`，非浏览器进程跳过插件扫描与服务启动；
+2. 或把 `extractPackedPlugins()` / `loadAll()` 整个包在 `try/catch` 里。
+
+### 诊断工具
+
+- `tools/ncm-debug.exe` —— 迷你调试器，能一次附加到所有 `cloudmusic.exe`
+  （浏览器 / GPU / 渲染进程），打印 `OutputDebugString`、异常、模块+偏移和栈回溯：
+
+  ```text
+  ncm-debug.exe --all --wait 30      # 等 30 秒内的新进程并全部附加
+  ncm-debug.exe <pid>                # 附加到已存在的进程
+  ```
+
+- `tools/pe-near.js` —— 打印某个 RVA 附近的 RIP 相对寻址字符串引用，用来定位
+  “这个偏移引用了哪条字符串”，从而猜出崩溃点属于哪段逻辑：
+
+  ```text
+  node tools/pe-near.js build\test-payload\BetterNCMII.dll 0x535f4 900
+  ```
+
+- 引导 DLL 的标记文件（放在 `BnBootstrap.dll` 同目录，用完请删除）：
+
+  | 标记文件 | 作用 |
+  | --- | --- |
+  | `BnBootstrap.capture` | 把客户端 stderr 重定向到 `%TEMP%\nextncm-stderr-<pid>.log`，并记录未处理 C++ 异常的调用栈 |
+  | `BnBootstrap.slowrenderer` | 渲染进程延迟 2.5 s 再加载载荷（排查时序用） |
+  | `BnBootstrap.earlyload` | `libcef.dll` 一被映射就加载载荷（实验性） |
+
+  引导日志写在 `C:\betterncm\bootstrap.log`，失败时回落到 `%TEMP%\nextncm-bootstrap.log`。
+
+### 构建
+
+需要 MSVC 2022（x64 Native Tools）与 CMake；启动器是单文件 C++17，不依赖 xmake：
+
+```text
+build\launcher-test\build.bat            # -> build\launcher-test\nextncm-launcher.exe
+build\launcher-test\build-bootstrap.bat  # -> build\test-payload\BnBootstrap.dll
+```
+
+`BetterNCMII.dll` 不是本仓库构建产物，需要另外放到 `BnBootstrap.dll` 同目录。
+
+### 目录结构
+
+```text
+src/launcher/launcher.cc              # 激活、注入、进程跟踪、状态查询
+src/launcher/bootstrap/bn_bootstrap.cc# 引导 DLL：IAT 重定向 + 载荷加载 + 诊断
+tools/ncm-debug.cc                    # 多进程调试器
+tools/pe-near.js                      # PE 字符串引用分析
+```
+
+## 兼容性 / Compatibility
+
+- 已验证目标客户端：网易云音乐 3.1.23.204814（Microsoft Store / MSIX 全信任包，x64，CEF 91.0.4472.169）。
+- 激活与注入：`IApplicationActivationManager` 按 AUMID 激活 → 浏览器进程主线程注入引导 DLL → 在
+  `cef_execute_process` 时机加载载荷；GPU/utility 进程跳过，渲染进程默认跳过（见“已知问题”）。
+- 插件运行时：载荷原生侧可加载并起本地 API，但 3.1.23 上插件 UI / `betterncm://` 注入尚未生效。

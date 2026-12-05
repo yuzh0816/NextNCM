@@ -1,12 +1,22 @@
 #include "config.h"
 
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fmt/core.h>
 #include <lzma.h>
 #include <rfl.hpp>
 #include <rfl/json.hpp>
 #include <stdexcept>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 #ifdef _WIN32
 #define EXPORT __declspec(dllexport)
@@ -19,17 +29,83 @@ namespace chromatic::injectee {
 /// Exported symbol that fripack CLI patches after compilation.
 extern "C" EXPORT EmbeddedConfig g_embedded_config{};
 
-EmbeddedConfigData parseEmbeddedConfig() {
-  // Validate magic numbers
-  if (g_embedded_config.magic1 != 0x0d000721 ||
-      g_embedded_config.magic2 != 0x1f8a4e2b ||
-      g_embedded_config.version != 1) {
-    throw std::runtime_error("Invalid embedded config: bad magic or version");
+namespace {
+
+/// Anchor used to resolve this module's own directory at runtime. Taking the
+/// address of a function defined in this translation unit yields module-local
+/// code, which GetModuleHandleEx maps back to our HMODULE.
+void module_anchor() {}
+
+std::string module_directory() {
+#ifdef _WIN32
+  HMODULE hmod = nullptr;
+  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                              GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                          reinterpret_cast<LPCWSTR>(&module_anchor), &hmod)) {
+    return {};
+  }
+  wchar_t buf[MAX_PATH];
+  DWORD n = GetModuleFileNameW(hmod, buf, MAX_PATH);
+  if (n == 0 || n >= MAX_PATH) {
+    return {};
+  }
+  return std::filesystem::path(buf).parent_path().string();
+#else
+  return {};
+#endif
+}
+
+bool file_exists(const std::string &path) {
+  if (path.empty()) {
+    return false;
+  }
+  std::error_code ec;
+  return std::filesystem::is_regular_file(path, ec);
+}
+
+/// Launcher / sidecar mode: when the binary has not been patched by fripack,
+/// load a plain JavaScript file (env CHROMATIC_JS, else `chromatic.js` placed
+/// next to the injectee) and evaluate it in watch-path mode.
+EmbeddedConfigData resolve_sidecar_js() {
+  std::string js_path;
+  if (const char *env = std::getenv("CHROMATIC_JS"); env && *env) {
+    js_path = env;
+  }
+  if (!file_exists(js_path)) {
+    const std::string dir = module_directory();
+    if (!dir.empty()) {
+      js_path = (std::filesystem::path(dir) / "chromatic.js").string();
+    }
   }
 
-  if (g_embedded_config.data_size <= 0 || g_embedded_config.data_offset <= 0) {
-    throw std::runtime_error("Invalid embedded config: no data (was the binary "
-                             "patched by fripack?)");
+  if (!file_exists(js_path)) {
+    throw std::runtime_error(
+        "No embedded config and no chromatic.js found (was the binary patched "
+        "by fripack? or is chromatic.js next to the injectee?)");
+  }
+
+  fmt::print("[chromatic-injectee] No patched config; using sidecar JS: {}\n",
+             js_path);
+
+  EmbeddedConfigData data{};
+  data.mode = EmbeddedConfigData::Mode::WatchPath;
+  data.watch_path = js_path;
+  return data;
+}
+
+} // namespace
+
+EmbeddedConfigData parseEmbeddedConfig() {
+  const bool magic_ok = g_embedded_config.magic1 == 0x0d000721 &&
+                        g_embedded_config.magic2 == 0x1f8a4e2b &&
+                        g_embedded_config.version == 1;
+  const bool has_data =
+      g_embedded_config.data_size > 0 && g_embedded_config.data_offset > 0;
+
+  if (!magic_ok || !has_data) {
+    // Not patched by fripack: fall back to a sidecar JavaScript file so the
+    // library can be used by the launcher-based injector.
+    return resolve_sidecar_js();
   }
 
   // Read raw data from the struct's offset

@@ -77,3 +77,15 @@ target("chromatic-injectee")
     if is_os("linux") then
         add_linkgroups("breeze-js-runtime", "breeze-quickjs-ng", {group = true})
     end
+
+-- Windows launcher/injector for the NetEase Cloud Music client.
+-- Classic installs are launched suspended and injected before resume; the
+-- MSIX/Microsoft Store build cannot be CreateProcess'd directly, so it is
+-- activated through the app model and the returned process is injected.
+if is_os("windows") then
+    target("nextncm-launcher")
+        set_kind("binary")
+        add_files("src/launcher/**.cc")
+        add_syslinks("kernel32", "user32", "psapi", "advapi32", "ole32", "uuid", "shell32")
+        set_rundir("$(builddir)")
+end

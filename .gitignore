@@ -6,3 +6,4 @@ dist
 .lldb_cmds
 output.log
 /test
+*.obj
