@@ -2,9 +2,12 @@
     "manifest_version": 1,
     "name": "BN Compat",
     "slug": "BnCompat",
-    "version": "1.0.0",
+    "version": "1.1.2",
     "author": "nextncm",
     "description": "Shims window.betterncm_native over the local BetterNCM HTTP API so the manager UI can mount when the renderer payload is unavailable.",
     "ncm3-compatible": true,
-    "startup_script": "startup_script.js"
+    "startup_script": "startup_script.js",
+    "injects": {
+        "Main": []
+    }
 }

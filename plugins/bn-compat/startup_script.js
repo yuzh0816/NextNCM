@@ -37,6 +37,66 @@
   var BUTTON_SIZE = 18;
   var REPIN_INTERVAL_MS = 600;
 
+  // Temporary diagnostics: dump what the page actually sees (bridge shape, error
+  // events, manager presence) through the payload's own write_file_text route.
+  var DIAG_LOG = [];
+  function diag(tag, extra) {
+    try {
+      if (typeof BETTERNCM_API_PATH === 'undefined' ||
+          typeof BETTERNCM_API_KEY === 'undefined') {
+        return;
+      }
+      var info = {
+        tag: tag,
+        at: Math.round(performance.now()),
+        url: String(location.href),
+        ready: document.readyState,
+        nativeType: typeof window.betterncm_native,
+        nativeKeys: window.betterncm_native ? Object.keys(window.betterncm_native) : null,
+        hasNativePlugin: !!(window.betterncm_native && window.betterncm_native.native_plugin),
+        hasFs: !!(window.betterncm_native && window.betterncm_native.fs),
+        autoUpdateBlocked: window.__bnAutoUpdateBlocked === true,
+        registeredApis: (function () {
+          try {
+            var np = window.betterncm_native && window.betterncm_native.native_plugin;
+            if (!np || typeof np.getRegisteredAPIs !== 'function') return null;
+            return np.getRegisteredAPIs();
+          } catch (e) {
+            return 'error: ' + e;
+          }
+        })(),
+        managers: document.querySelectorAll('.better-ncm-manager').length,
+        buttons: document.querySelectorAll('[title="BetterNCM"]').length,
+        pluginsInDom: document.querySelectorAll('.better-ncm-plugin-item').length,
+        errors: DIAG_LOG.slice(0, 8),
+        extra: extra || null
+      };
+      fetch(BETTERNCM_API_PATH + '/fs/write_file_text?path=' +
+            encodeURIComponent('C:/betterncm/bncompat-diag.txt'), {
+        method: 'POST',
+        headers: { BETTERNCM_API_KEY: BETTERNCM_API_KEY },
+        body: JSON.stringify(info, null, 1)
+      });
+    } catch (e) { /* diagnostics must never break the page */ }
+  }
+  try {
+    window.addEventListener('error', function (e) {
+      DIAG_LOG.push('error: ' + (e && e.message) + ' @' + (e && e.filename) + ':' + (e && e.lineno));
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      var r = e && e.reason;
+      DIAG_LOG.push('rejection: ' + (r && (r.stack || r.message) || String(r)));
+    });
+    var origErr = console.error;
+    console.error = function () {
+      try {
+        DIAG_LOG.push('console.error: ' + Array.prototype.join.call(arguments, ' '));
+      } catch (e) { /* ignore */ }
+      return origErr.apply(console, arguments);
+    };
+  } catch (e) { /* ignore */ }
+
+
   function installMirrorRewrite() {
     if (!window.fetch || window.fetch.__bnCompatMirrored) {
       return;
@@ -415,8 +475,51 @@
     }
   }
 
+  // The payload exposes betterncm_native.app.auto_update to page code, and the
+  // framework calls it on every main frame. It starts a detached thread that
+  // downloads plugin updates and removes/replaces files under
+  // %LOCALAPPDATA%\BetternCM\plugins, i.e. the exact files the browser process
+  // is reading at the same time. Its error path throws again from *inside* a
+  // catch block (util::FetchWebContent), and an exception escaping that thread
+  // terminates the renderer (exit 0xC0000409, "云音乐进程崩溃"). Plugin
+  // maintenance belongs to the browser process, so disable the call here — this
+  // runs before the framework's async init can reach it.
+  function neutralizeAutoUpdate() {
+    var bridge = window.betterncm_native;
+    if (!bridge || !bridge.app || typeof bridge.app.auto_update !== 'function') {
+      return false;
+    }
+    var blocked = function () { return null; };
+    var patched = false;
+    try {
+      bridge.app.auto_update = blocked;
+      patched = bridge.app.auto_update === blocked;
+    } catch (e) {
+      patched = false;
+    }
+    if (!patched) {
+      try {
+        Object.defineProperty(bridge.app, 'auto_update', {
+          value: blocked,
+          writable: true,
+          configurable: true,
+          enumerable: true
+        });
+        patched = bridge.app.auto_update === blocked;
+      } catch (e) {
+        patched = false;
+      }
+    }
+    return patched;
+  }
+
   // The shim is installed once per context (it must exist before the framework's
   // async init reaches its first native call); the button keeper always runs.
+  try {
+    window.__bnAutoUpdateBlocked = neutralizeAutoUpdate();
+  } catch (e) {
+    window.__bnAutoUpdateBlocked = false;
+  }
   try {
     installMirrorRewrite();
   } catch (e) { /* keep going */ }
@@ -426,4 +529,8 @@
   try {
     startButtonKeeper();
   } catch (e) { /* keep going */ }
+
+  diag('boot');
+  setTimeout(function () { diag('t+1200'); }, 1200);
+  setTimeout(function () { diag('t+4000'); }, 4000);
 })();

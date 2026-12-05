@@ -713,6 +713,115 @@ void maybe_delay_renderer() {
   Sleep(delay);
 }
 
+// ---------------------------------------------------------------------------
+// Plugin extraction serialization.
+//
+// Every process that loads the payload runs App::Init(), and the very first
+// thing Init does is PluginManager::extractPackedPlugins(): it walks
+// plugins_runtime with a *throwing* fs::directory_iterator and removes every
+// entry it finds, then re-extracts each packed plugin. The browser process does
+// that while the first renderer is being spawned, and the renderer does it at
+// the very same moment. Whichever process loses the race has its iterator
+// increment fail (the other process just deleted the entry it was sitting on),
+// which throws std::filesystem::filesystem_error from operator++ — outside the
+// try/catch that only wraps the loop body. That escapes the init thread,
+// std::terminate runs, and the CRT raises __fastfail: exit code 0xC0000409 and
+// the client's "云音乐进程崩溃" dialog.
+//
+// The payload is a closed binary, so the missing try/catch cannot be added.
+// What can be removed is the race: the payload creates
+// <datapath>\PLUGIN_EXTRACTING_LOCK.lock for the whole duration of its
+// extraction, so one process can wait for another one to finish. Helpers below
+// implement that, keyed on the browser process (the only process without a
+// --type= switch): it publishes a named event once its own extraction is over,
+// and every child waits for that event before touching the shared directory.
+// A mutex serializes the remaining overlap between sibling processes.
+bool is_child_process() {
+  const wchar_t *command = GetCommandLineW();
+  return command && wcsstr(command, L"--type=") != nullptr;
+}
+
+std::wstring plugin_lock_path() {
+  wchar_t local[MAX_PATH * 2]{};
+  const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH * 2);
+  if (len == 0 || len >= MAX_PATH * 2) {
+    return {};
+  }
+  std::wstring path(local, len);
+  path += L"\\BetternCM\\PLUGIN_EXTRACTING_LOCK.lock";
+  return path;
+}
+
+
+// Blocks until this process' own extraction is over. The payload creates the
+// lock file at the start and deletes it at the end; when the file never shows
+// up the extraction was already done (or failed before writing it), so the call
+// gives up after a short grace period instead of waiting for the full timeout.
+void wait_for_own_extraction(DWORD timeout_ms) {
+  const std::wstring lock = plugin_lock_path();
+  if (lock.empty()) {
+    return;
+  }
+  const DWORD start = GetTickCount();
+  bool seen = false;
+  while (GetTickCount() - start < timeout_ms) {
+    if (GetFileAttributesW(lock.c_str()) != INVALID_FILE_ATTRIBUTES) {
+      seen = true;
+    } else if (seen || GetTickCount() - start > 1500) {
+      return;
+    }
+    Sleep(15);
+  }
+  log_line("extraction lock still present after %lu ms, continuing", timeout_ms);
+}
+
+void load_payload_serialized() {
+  static bool done = false;
+  if (done) {
+    return;
+  }
+  done = true;
+  const bool child = is_child_process();
+  const DWORD started = GetTickCount();
+  if (!child) {
+    // The browser owns the first extraction; waiting here would only delay CEF
+    // startup. Children synchronise with it through the lock file instead.
+    ensure_payload_loaded();
+    log_line("payload loaded in %lu ms", GetTickCount() - started);
+    return;
+  }
+  // Children wait until nobody is extracting: the payload creates the lock file
+  // at the start of extractPackedPlugins() and deletes it at the end, so "absent"
+  // means the shared directory is quiet. This has to happen outside the mutex,
+  // otherwise the browser could never finish its own extraction.
+  const std::wstring lock = plugin_lock_path();
+  const DWORD deadline = GetTickCount() + 15000;
+  if (!lock.empty()) {
+    while (GetFileAttributesW(lock.c_str()) != INVALID_FILE_ATTRIBUTES &&
+           GetTickCount() < deadline) {
+      Sleep(15);
+    }
+  }
+  log_line("child waited %lu ms for the shared plugins_runtime",
+           GetTickCount() - started);
+  HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\NextNCM.PluginExtractLock");
+  if (mutex) {
+    WaitForSingleObject(mutex, 30000);
+  }
+  ensure_payload_loaded();
+  // Sibling renderers and the GPU process serialise here: one process' plugin
+  // extraction has to finish before the next one deletes entries underneath it.
+  wait_for_own_extraction(20000);
+  // loadAll() keeps reading manifests after the lock file is gone, so do not let
+  // the next process start deleting immediately.
+  Sleep(300);
+  log_line("payload load serialized in %lu ms", GetTickCount() - started);
+  if (mutex) {
+    ReleaseMutex(mutex);
+    CloseHandle(mutex);
+  }
+}
+
 // Logs the first bytes of the libcef exports the payload is expected to hook.
 // A leading E9/FF25 means Detours (or an equivalent) owns the entry point; a
 // plain compiler prologue means the export was left untouched.
@@ -856,7 +965,9 @@ extern "C" int bn_cef_execute_process(const void *args, void *app,
     log_line("cef_execute_process intercepted (#%ld)", hit);
   }
   maybe_delay_renderer();
-  ensure_payload_loaded();
+  // Serialized: see load_payload_serialized() for why the browser and the
+  // renderer must not run the payload's plugin extraction at the same time.
+  load_payload_serialized();
   // Re-resolve after loading: the payload installs a Detours hook on the
   // libcef export, so this pointer now reaches the payload's trampoline.
   HMODULE libcef = GetModuleHandleW(L"libcef.dll");
@@ -1166,6 +1277,37 @@ void log_backtrace(const char *why) {
   }
 }
 
+// Logs printable UTF-16LE runs found in `data`, both alignments. Used to make
+// the wide paths inside a thrown std::filesystem error readable.
+void log_wide_runs(const char *tag, const unsigned char *data, size_t size) {
+  if (!data || size < 12) {
+    return;
+  }
+  for (size_t offset = 0; offset < 2; ++offset) {
+    char text[160]{};
+    size_t used = 0;
+    for (size_t i = offset; i + 1 < size; i += 2) {
+      const wchar_t ch = static_cast<wchar_t>(
+          static_cast<unsigned>(data[i]) | (static_cast<unsigned>(data[i + 1]) << 8));
+      if (ch >= 0x20 && ch < 0x7f) {
+        if (used + 1 < sizeof(text)) {
+          text[used++] = static_cast<char>(ch);
+        }
+      } else {
+        if (used >= 6) {
+          text[used] = '\0';
+          log_line("%s \"%s\"", tag, text);
+        }
+        used = 0;
+      }
+    }
+    if (used >= 6) {
+      text[used] = '\0';
+      log_line("%s \"%s\"", tag, text);
+    }
+  }
+}
+
 void dump_thrown_object(const void *object) {
   if (!object) {
     return;
@@ -1223,6 +1365,27 @@ void dump_thrown_object(const void *object) {
       if (clean) {
         log_line("  [%d] -> \"%s\"", slot, text);
       }
+    }
+  }
+  // std::filesystem's errors keep their paths in std::wstring members, so the
+  // interesting text is UTF-16 and the ASCII scan above sees only NULs. Look for
+  // printable UTF-16 runs both inside the object and behind each pointer.
+  log_wide_runs("  w-inline", raw, got);
+  for (int slot = 0; slot < 24; ++slot) {
+    ULONG_PTR pointer = 0;
+    memcpy(&pointer, raw + 8 * slot, sizeof(pointer));
+    if (pointer < 0x10000) {
+      continue;
+    }
+    unsigned char buffer[512]{};
+    SIZE_T read = 0;
+    if (ReadProcessMemory(GetCurrentProcess(),
+                          reinterpret_cast<const void *>(pointer), buffer,
+                          sizeof(buffer), &read) &&
+        read > 8) {
+      char tag[32]{};
+      wsprintfA(tag, "  w[%d]", slot);
+      log_wide_runs(tag, buffer, read);
     }
   }
 }
@@ -1330,7 +1493,6 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
   }
   return TRUE;
 }
-
 
 
 

@@ -132,8 +132,12 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
 - ✅ **AMLL 风格歌词**：装了市场里的 `RefinedNowPlayingNext`（3.x 适配、AMLL 风格的
   逐行歌词页），实测可用——歌词随封面主色着色、当前行高亮、其余行渐隐。
   真正的 AMLL Player 对接（`amll-ws-connector`）受阻，见「AMLL 歌词接入结论」。
-- ❌ 渲染进程里的载荷初始化会让渲染进程终止（见“已知问题：渲染进程崩溃”），因此载荷
-  只注入浏览器进程，页面侧的原生桥由 `BN Compat` 插件补齐。
+- ✅ **渲染进程注入可用**：载荷在渲染进程里正常初始化，页面侧拿到的是**真**
+  `window.betterncm_native`（`test` / `fs` / `app` / `native_plugin`），管理面板正常挂载，
+  客户端不再弹「云音乐进程崩溃」。崩溃的两个成因和修法见
+  「渲染进程载荷：崩溃已修复」。渲染进程注入仍是 opt-in 实验特性
+  （`BnBootstrap.rendererinject` 标记文件），因为它的安全前提是 `BN Compat` 1.1.2+
+  的那个防线（见下文）。
 
 ### 插件 UI 之前为什么出不来（已定位并修复）
 
@@ -192,10 +196,15 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
   它自己的设置页能正常渲染（`ws://localhost:11444`、连接 / 自动连接 / 断线重连），
   但顶部横幅一直提示「等待 InfLink.rs 插件超时」。根因是它的数据源 `InfLink-rs`：
   那个插件的 `index.js` 调 `betterncm_native.native_plugin.call(...)` 去驱动
-  `backend.dll`（`native_plugin` 字段），而 JS 侧访问原生插件必须走载荷在**渲染进程**
-  里安装的 `betterncm_native`——正是本项目注入链缺的那一块（见“已知问题：渲染进程崩溃”）。
-  `bn-compat` 的 shim 只能覆盖文件/版本这一类 API，`native_plugin.call` 需要真实的
-  进程内 IPC，无法用 HTTP 伪造，所以这条链目前不可达，两个插件已卸掉。
+  `backend.dll`（`native_plugin` 字段），而原生插件 API 只在**同一进程**里注册。
+  渲染进程载荷修好之后实测：`betterncm_native` 是真桥、
+  `native_plugin.getRegisteredAPIs()` 返回 `[]`——载荷给渲染进程传的是
+  `loadNativePluginDll(Main)`，`Plugin::loadNativePluginDll` 里
+  `processType & Renderer ? addNativeAPI : addNativeAPIEmpty` 判定为假，所以原生插件
+  DLL 虽然在渲染进程里 LoadLibrary 了，API 表却是空的，`native_plugin.call` 只会抛
+  `Invalid api id`。**这条链要通，必须让载荷在渲染进程里注册原生 API**
+  （改 `App::Init()`：渲染进程按 `Main | Renderer` 传，或直接用 `currentProcessType`），
+  属于必须重建 `BetterNCMII.dll` 才能做的事。两个插件已卸掉。
 
 
 ### 插件安装
@@ -236,44 +245,73 @@ cef_register_scheme_handler_factory e9 ... -> 0x7FFDE2720238  payload=0  libcef=
 结论：注入链本身是通的；之前没出现 UI 的原因是页面侧缺 `betterncm_native`（见上一节），
 不是挂钩。
 
-### 已知问题：渲染进程崩溃
+### 渲染进程载荷：崩溃已修复
 
-引导 DLL 已经能把**渲染进程**也注进去（`libcef.dll` 的 `CreateProcessW` 被重定向：先
+引导 DLL 能把**渲染进程**也注进去（`libcef.dll` 的 `CreateProcessW` 被重定向：先
 `CREATE_SUSPENDED` 起子进程，注入 `BnBootstrap.dll`，再 `ResumeThread`；日志里能看到
-`renderer child pid=… injected=1`，子进程里 `cef_execute_process` 同样被截获、
-`payload loaded`）。但载荷一进去就会把渲染进程带走：
+`renderer child pid=… injected=1`）。之前载荷一进去就带走渲染进程，退出码固定是
+**`0xC0000409`**（`__fastfail`，不是普通异常，所以 WER/事件日志里什么都没有）。
+两个独立成因，都不是「载荷的进程角色判断缺失」这种笼统理由：
+
+**成因 1：`App::Init()` → `PluginManager::extractPackedPlugins()` 在多进程间竞争。**
+
+`v2_PluginManager.cpp:249` 是 `for (auto file : fs::directory_iterator(datapath + "/plugins"))`，
+而 `try/catch` 只包住了**循环体**（`251` 行之后），**`operator++` 在 try 之外**（227 行的
+`plugins_runtime` 清扫循环同理）。浏览器进程和刚起来的渲染进程会同时解压 / 删除
+`plugins_runtime`：输的一方在自增时踩到对方刚删掉的目录项，`directory_iterator` 抛
+`std::filesystem::filesystem_error`，异常逃出 `App::Init()` 的线程 → `std::terminate` →
+`__fastfail`。用 `BnBootstrap.capture` 抓到的两次 `0xE06D7363` 就是它：
 
 ```text
-[23:30:42 pid=46684] payload loaded at 00007FFF1FE30000 (error=2)
-[23:30:43 pid=46684] exception 0xe06d7363 at KERNELBASE.dll+0xc56ca
-```
-
-调用栈（`BnBootstrap.capture` 记录）指向载荷的插件扫描 / 服务初始化线程：
-
-```text
-VCRUNTIME140.dll+0x55a9        <- _CxxThrowException
-BetterNCMII.dll+0x2461
-BetterNCMII.dll+0x18685
+VCRUNTIME140.dll+0x55a9   <- _CxxThrowException
+BetterNCMII.dll+0x2461    <- std::filesystem::_Throw_system_error
+BetterNCMII.dll+0x18685   <- 目录迭代器自增
 BetterNCMII.dll+0x2bcad
-BetterNCMII.dll+0x535f4        <- 引用 "plugins.json" / "manifest.json" /
-                                  "directory_iterator::directory_iterator"
-BetterNCMII.dll+0x5ea03        <- 线程入口
-ucrtbase.dll+0x2cd30
+BetterNCMII.dll+0x535f4   <- App::Init 的线程入口
 ```
 
-即载荷的 `App::Init()`（`extractPackedPlugins()` / `loadAll()`）在**每个进程**都会跑，
-在渲染进程里抛出的 `std::filesystem::filesystem_error` 没有被捕获，线程直接
-`std::terminate`。清空 `plugins` 目录、预建 `plugins_runtime\tmp`、延迟 2.5 s 再加载
-都不能避免，说明不是插件数据或时序问题，而是载荷自身的进程角色判断缺失。
+清空 `plugins`、延迟 2.5 s 再加载都没用，正是因为竞争发生在 `plugins_runtime` 的清扫上，
+和插件数量无关。
 
-因此渲染进程注入是 **opt-in 的实验特性**：在 `BnBootstrap.dll` 同目录放
-`BnBootstrap.rendererinject` 才会开启，默认关闭。
+修法（在引导 DLL 里做，不碰载荷二进制）：**把各进程的解压串行化**。
+`load_payload_serialized()` 让非浏览器进程（`--type=` 子进程）先等
+`%LOCALAPPDATA%\BetternCM\PLUGIN_EXTRACTING_LOCK.lock` 消失（载荷自己在
+`extractPackedPlugins()` 首尾创建/删除它），再抢 `Local\NextNCM.PluginExtractLock` 命名互斥体，
+加载载荷、等自己这轮解压结束才放行下一个；浏览器进程不等待（它是第一个，等待只会拖慢
+CEF 启动）。代价是每个渲染进程多花约 1.5 s 做自己的那轮解压。
 
-修法只有两条，都需要能重新构建载荷（本机没有 `BetterNCMII.dll` 的源码工程，
-只有 `C:\betterncm\v2_*.cpp` 里的反编译参考）：
+**成因 2：页面调 `betterncm_native.app.auto_update` → 载荷在渲染进程里跑插件强制更新。**
 
-1. 在 `App::Init()` 里判断 `IsBrowserProcess()`，非浏览器进程跳过插件扫描与服务启动；
-2. 或把 `extractPackedPlugins()` / `loadAll()` 整个包在 `try/catch` 里。
+载荷 `App::Init()` 的 `onLoadStart` 会给每个主页注入一段
+`fetch('https://microblock.cc/bncm-config.txt') … .then(betterncm_native.app.auto_update)`。
+`app.auto_update`（`v2_v8NativeCalls.cpp:485`）转调
+`PluginManager::performForceInstallAndUpdateAsync()`，在**调用它的进程**里开线程下载
+`plugins.json`、`fs::remove` / 覆盖 `plugins\*.plugin`——也就是浏览器进程正在读的那批文件。
+真正致命的是它的错误处理：`performForceInstallAndUpdateSync` 的外层 `catch`（`456` 行）
+里面又调了会抛异常的 `util::FetchWebContent`（`460` 行），异常从 catch 块里再抛出来，
+没人接 → 线程 terminate → `__fastfail`。所以第一次异常（网络/文件失败被内层捕获）之后
+约 1 s 必死，实测总是「渲染进程起来 2–4 s 后消失」。
+
+修法（`BN Compat` 1.1.2+）：startup 脚本在框架的异步初始化还没回来之前，把
+`betterncm_native.app.auto_update` 换成空函数（`neutralizeAutoUpdate()`，先赋值、
+失败再 `Object.defineProperty`），插件维护留在浏览器侧。诊断文件
+`C:\betterncm\bncompat-diag.txt` 的 `autoUpdateBlocked` 字段就是这条防线的自检，
+实测为 `true`，同时 `nativeKeys` 是 `["test","fs","app","native_plugin"]`、
+`managers: 1`、`buttons: 1`——真桥 + 管理面板同时成立。
+
+**仍然存在的限制**（都要改载荷本身，本机只有 `C:\betterncm\v2_*.cpp` 反编译参考）：
+
+1. `native_plugin.getRegisteredAPIs()` 在渲染进程返回 `[]`：
+   `App::Init()` 给所有进程都传 `loadNativePluginDll(Main)`，而
+   `processType & Renderer ? addNativeAPI : addNativeAPIEmpty` 判假，原生插件 API 表是空的。
+   `InfLink-rs` / `amll-ws-connector` 因此仍然不可用（详见「AMLL 歌词接入结论」）。
+2. `App::~App()` 会 `fs::remove_all(datapath + "/plugins_runtime")`。载荷在渲染进程退出时
+   （关窗口、关 DevTools）如果执行了析构，就会把**共享**的 `plugins_runtime` 清空。
+   目前载荷把 `App` 对象一直挂着、实测没触发，但这是隐患；根治要靠「渲染进程用私有
+   datapath」或上面的进程角色判断。
+3. 渲染进程注入仍是 opt-in：`BnBootstrap.rendererinject` 标记文件存在才开启。
+   **前提是装了 `BN Compat` 1.1.2+**（成因 2 的防线在它里面）；没有这个插件时，
+   渲染进程会因 `auto_update` 再次崩溃。
 
 ### 下一步（需要重建 `BetterNCMII.dll`）
 
