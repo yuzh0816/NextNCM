@@ -166,6 +166,22 @@ ucrtbase.dll+0x2cd30
 1. 在 `App::Init()` 里判断 `IsBrowserProcess()`，非浏览器进程跳过插件扫描与服务启动；
 2. 或把 `extractPackedPlugins()` / `loadAll()` 整个包在 `try/catch` 里。
 
+### 下一步（需要重建 `BetterNCMII.dll`）
+
+按优先级，四处改动就能让 3.1.23 上真正可用（参考 `C:\betterncm\v2_*.cpp` 里的函数名）：
+
+1. **进程角色保护**：`App::Init()` 开头判 `--type=` 命令行，非浏览器进程只装
+   CEF 挂钩（`EasyCEFHooks::InstallHooks()`）后直接返回，不跑
+   `extractPackedPlugins()` / `loadAll()` / `create_server()`。这一条同时修掉渲染进程崩溃。
+2. **异步创建 API**：`InstallHooks()` 里补 `cef_browser_host_create_browser`（现在只
+   hook 了 `_sync`），否则走异步创建的客户端拿不到 `on_load_start`。
+3. **3.x DOM 适配**：`App::Init()` 里注入的 `fix_window_position.js` / `fix_nav_disappear.js`
+   以及框架的挂载点用 2.x 的 `.g-sd` 约定，需要在 3.1.23 的页面上重新取选择器
+   （用 `tools/ncm-debug.exe` 拿不到 DOM，可临时挂 `--remote-debugging-port` 或用一个
+   `startup_script.js` 插件把 `document.querySelectorAll` 的结果回传）。
+4. **异常收口**：`App::Init()`、`PluginManager::loadAll()`、`Plugin Remote Tasks`
+   线程都加 `try/catch`，避免单个插件/单次网络失败把整个进程带走。
+
 ### 诊断工具
 
 - `tools/ncm-debug.exe` —— 迷你调试器，能一次附加到所有 `cloudmusic.exe`
