@@ -107,6 +107,14 @@
           }
         })(),
         pluginsInDom: document.querySelectorAll('.better-ncm-plugin-item').length,
+        marketTheme: (function () {
+          // bytes of the injected manager/market stylesheet; 0 means the theme
+          // did not get into the document
+          try {
+            var s = document.getElementById('bn-compat-market-theme');
+            return s ? String(s.textContent || '').length : 0;
+          } catch (e) { return 'error: ' + e; }
+        })(),
         errors: DIAG_LOG.slice(0, 8),
         extra: extra || null
       };
@@ -135,6 +143,625 @@
     };
   } catch (e) { /* ignore */ }
 
+
+  // NetEase Cloud Music 3.1 look for the manager page + plugin market.
+  // The hosting styles come from the packed framework and the market plugin, so
+  // this is a plain override layer scoped to .better-ncm-manager.
+  var MARKET_CSS = `
+/* bn-compat market theme: NetEase Cloud Music 3.1 look for the BetterNCM manager
+   page and the plugin market. Scope is .better-ncm-manager, so nothing here can
+   leak into the client's own UI. Rules use !important because the hosting styles
+   come from the packed framework and the market plugin, and their specificity is
+   not under our control. */
+
+/* ---- page shell ------------------------------------------------------- */
+.better-ncm-manager {
+  background: #fff !important;
+  color: #333 !important;
+  font-family: inherit !important;
+}
+.better-ncm-manager *,
+.better-ncm-manager *::before,
+.better-ncm-manager *::after {
+  transition-duration: .15s !important;
+  transition-timing-function: ease-out !important;
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+}
+.better-ncm-manager ::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+.better-ncm-manager ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, .14); border-radius: 3px; }
+.better-ncm-manager ::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, .26); }
+.better-ncm-manager ::-webkit-scrollbar-track { background: transparent; }
+
+/* ---- header: avatar + title + pill buttons + two icon tools ----------- */
+.better-ncm-manager .bncm-mgr-header {
+  align-items: center !important;
+  padding: 20px 0 16px !important;
+}
+.better-ncm-manager .bncm-mgr-header > img {
+  width: 56px !important;
+  height: 56px !important;
+  border-radius: 12px !important;
+  margin-right: 16px !important;
+}
+.better-ncm-manager .bncm-mgr-header h1 {
+  font-size: 20px !important;
+  font-weight: 600 !important;
+  line-height: 28px !important;
+  color: #333 !important;
+  margin: 0 0 8px !important;
+  display: flex !important;
+  align-items: baseline !important;
+  gap: 8px !important;
+}
+.better-ncm-manager .bncm-mgr-header h1 span {
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  color: #999 !important;
+  opacity: 1 !important;
+}
+.better-ncm-manager .bncm-mgr-btns {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+.better-ncm-manager .bncm-mgr-btns .button-item {
+  height: 28px !important;
+  padding: 0 14px !important;
+  border-radius: 14px !important;
+  border: 1px solid #e5e5e5 !important;
+  background: #fff !important;
+  color: #333 !important;
+  font-size: 13px !important;
+  line-height: 26px !important;
+  white-space: nowrap !important;
+  box-shadow: none !important;
+}
+.better-ncm-manager .bncm-mgr-btns .button-item:hover {
+  background: #f7f7f7 !important;
+  border-color: #ddd !important;
+}
+.better-ncm-manager .bncm-mgr-btns .button-item:last-child {
+  background: #f5f5f5 !important;
+  border-color: transparent !important;
+  color: #999 !important;
+  pointer-events: none !important;
+}
+.better-ncm-manager .m-tool { display: flex !important; gap: 4px !important; }
+.better-ncm-manager .m-tool .itm {
+  width: 28px !important;
+  height: 28px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 50% !important;
+  color: #999 !important;
+  cursor: pointer !important;
+}
+.better-ncm-manager .m-tool .itm svg { width: 20px !important; height: 20px !important; }
+.better-ncm-manager .m-tool .itm:hover { background: #f4f4f4 !important; color: #333 !important; }
+
+/* ---- left plugin list ------------------------------------------------- */
+.better-ncm-manager .loaded-plugins-list {
+  width: 200px !important;
+  padding: 2px 12px 16px 0 !important;
+  border-right: 1px solid #f0f0f0 !important;
+}
+.better-ncm-manager .plugin-btn {
+  height: 34px !important;
+  padding: 0 10px !important;
+  border-radius: 8px !important;
+  display: flex !important;
+  align-items: center !important;
+  font-size: 13px !important;
+  color: #666 !important;
+  cursor: pointer !important;
+}
+.better-ncm-manager .plugin-btn:hover { background: #f7f7f7 !important; color: #333 !important; }
+.better-ncm-manager .plugin-btn.selected {
+  background: #f4f4f4 !important;
+  color: #333 !important;
+  font-weight: 600 !important;
+}
+.better-ncm-manager .plugin-list-name {
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+.better-ncm-manager .plugin-uninstall-btn {
+  opacity: 0 !important;
+  color: #bbb !important;
+  margin-left: auto !important;
+}
+.better-ncm-manager .plugin-btn:hover .plugin-uninstall-btn { opacity: 1 !important; }
+.better-ncm-manager .plugin-uninstall-btn:hover { color: #ec4141 !important; }
+.better-ncm-manager .plugin-btn-disabled {
+  opacity: .4 !important;
+  pointer-events: none !important;
+}
+
+/* ---- market: filter row ---------------------------------------------- */
+.better-ncm-manager .plugin-market-root { width: 100% !important; }
+.better-ncm-manager .plugin-market-filters {
+  margin: 0 0 14px !important;
+  padding: 0 !important;
+  align-items: center !important;
+}
+.better-ncm-manager .plugin-market-filter-category {
+  min-width: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 18px !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-category button {
+  margin: 0 !important;
+  padding: 4px 0 6px !important;
+  font-size: 15px !important;
+  font-weight: 400 !important;
+  color: #666 !important;
+  opacity: 1 !important;
+  transform: none !important;
+  background: transparent !important;
+  position: relative !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-category button:hover {
+  color: #333 !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-category button.active {
+  color: #333 !important;
+  font-weight: 600 !important;
+  transform: none !important;
+}
+/* the plugin paints a 4 px red bar with left/right animation through ::before;
+   reuse the pseudo element for a flat 2 px indicator */
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-category button::before {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  left: 0 !important;
+  right: 100% !important;
+  bottom: 0 !important;
+  height: 2px !important;
+  border-radius: 1px !important;
+  background: transparent !important;
+  transform: none !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-category button.active::before {
+  right: 0 !important;
+  background: #ec4141 !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-category button.has-update::after {
+  width: 5px !important;
+  height: 5px !important;
+  right: -7px !important;
+  top: 3px !important;
+  background: #ec4141 !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-category button.settings {
+  position: static !important;
+  width: 18px !important;
+  height: 18px !important;
+  padding: 0 !important;
+  margin-left: 4px !important;
+  fill: #999 !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-category button.settings:hover {
+  fill: #333 !important;
+}
+
+/* search field: grey pill, expands on focus, red outline while typing */
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-search {
+  height: 32px !important;
+  width: 32px !important;
+  border-radius: 16px !important;
+  border: 1px solid transparent !important;
+  background: #f4f4f4 !important;
+  margin: 0 10px 0 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-search.filled,
+.better-ncm-manager .plugin-market-filter-search:focus-within {
+  width: 200px !important;
+  background: #fff !important;
+  border-color: #ec4141 !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-search > input {
+  height: 30px !important;
+  font-size: 13px !important;
+  color: #333 !important;
+  padding-left: 30px !important;
+  cursor: text !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-search.filled > input {
+  color: #333 !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-search > input::placeholder,
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-search.filled > input::placeholder {
+  color: #bbb !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-search > svg,
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-search.filled > svg {
+  width: 15px !important;
+  height: 15px !important;
+  left: 11px !important;
+  fill: #999 !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+/* sort chips: neutral outline group, red when active, no sliding arrow */
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort {
+  gap: 0 !important;
+  max-width: none !important;
+  opacity: 1 !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > svg {
+  width: 15px !important;
+  height: 15px !important;
+  margin-right: 8px !important;
+  fill: #bbb !important;
+  opacity: 1 !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button {
+  height: 28px !important;
+  padding: 0 10px !important;
+  border: 1px solid #e5e5e5 !important;
+  border-right: none !important;
+  background: #fff !important;
+  opacity: 1 !important;
+  box-shadow: none !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button:hover {
+  background: #f7f7f7 !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button.active {
+  background: #ec4141 !important;
+  border-color: #ec4141 !important;
+  color: #fff !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button svg,
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button.active svg {
+  width: 15px !important;
+  height: 15px !important;
+  fill: currentColor !important;
+  color: #999 !important;
+  transform: none !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button.active svg {
+  color: #fff !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button::after {
+  content: "" !important;
+  opacity: 0 !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button:first-of-type {
+  border-radius: 6px 0 0 6px !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button:last-of-type {
+  border-radius: 0 6px 6px 0 !important;
+  border-right: 1px solid #e5e5e5 !important;
+}
+
+/* ---- market: cards ---------------------------------------------------- */
+.better-ncm-manager .plugin-market-container {
+  grid-template-columns: repeat(auto-fill, minmax(206px, 1fr)) !important;
+  grid-column-gap: 18px !important;
+  grid-row-gap: 20px !important;
+  margin-bottom: 24px !important;
+  justify-content: start !important;
+}
+.better-ncm-manager .plugin-item-wrapper {
+  --card-height: auto;
+  --card-radius: 8px;
+  --actionbar-width: 0px;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item {
+  height: auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  flex-wrap: nowrap !important;
+  background: transparent !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  overflow: visible !important;
+  margin-bottom: 0 !important;
+  max-width: none !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-preview {
+  height: 124px !important;
+  width: 100% !important;
+  border-radius: 8px !important;
+  background-color: #f4f4f4 !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item:hover .plugin-item-preview {
+  filter: brightness(.95);
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-body,
+.better-ncm-manager .plugin-item-wrapper .plugin-item:hover .plugin-item-body {
+  position: static !important;
+  transform: none !important;
+  height: auto !important;
+  display: block !important;
+  background: transparent !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
+  padding: 8px 2px 0 !important;
+  z-index: 1 !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-body::before {
+  display: none !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-body .plugin-item-info {
+  padding: 0 !important;
+  max-width: 100% !important;
+  display: block !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-title {
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  line-height: 20px !important;
+  color: #333 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item:hover .plugin-item-title {
+  color: #ec4141 !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-author {
+  font-size: 12px !important;
+  line-height: 18px !important;
+  color: #999 !important;
+  margin-top: 2px !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-author a {
+  color: #999 !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-author a:hover {
+  color: #333 !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-description {
+  font-size: 12px !important;
+  line-height: 18px !important;
+  color: #999 !important;
+  margin-top: 4px !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 2 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  min-height: 36px !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-metas {
+  margin-top: 6px !important;
+  gap: 12px !important;
+  font-size: 11px !important;
+  line-height: 16px !important;
+  color: #bbb !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-metas svg {
+  width: 11px !important;
+  height: 11px !important;
+  fill: #c8c8c8 !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item-meta { color: #bbb !important; }
+
+/* action buttons float on the cover, appear on hover */
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-actions {
+  position: absolute !important;
+  top: 8px !important;
+  right: 8px !important;
+  height: auto !important;
+  width: auto !important;
+  padding: 0 !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 6px !important;
+  overflow: visible !important;
+  background: transparent !important;
+  opacity: 0 !important;
+  z-index: 4 !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item:hover .plugin-item-actions {
+  opacity: 1 !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-actions .plugin-action-button,
+.better-ncm-manager .plugin-item-wrapper .plugin-item:hover .plugin-action-button {
+  width: 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
+  border-radius: 14px !important;
+  border: none !important;
+  background: #fff !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .14) !important;
+  opacity: 1 !important;
+  transform: none !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: #ec4141 !important;
+  fill: #ec4141 !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-actions .plugin-action-button:hover,
+.better-ncm-manager .plugin-item-wrapper .plugin-item:hover .plugin-action-button:hover {
+  background: #ec4141 !important;
+  color: #fff !important;
+  fill: #fff !important;
+  transform: none !important;
+}
+.better-ncm-manager .plugin-action-button svg { width: 14px !important; height: 14px !important; }
+
+/* state badge ("已安装") as a white pill on the cover */
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-state-indicator-container {
+  top: 8px !important;
+  left: 8px !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-state-indicator {
+  width: 20px !important;
+  height: 20px !important;
+  padding: 4px !important;
+  box-sizing: border-box !important;
+  border-radius: 10px !important;
+  background: rgba(255, 255, 255, .92) !important;
+  fill: #666 !important;
+  opacity: 1 !important;
+  margin-right: 0 !important;
+  filter: none !important;
+}
+
+/* compatibility hint strip under a card */
+.better-ncm-manager .plugin-item-wrapper .plugin-item-compatibility-info {
+  background: #fafafa !important;
+  border-radius: 0 0 8px 8px !important;
+  font-size: 11px !important;
+  color: #999 !important;
+}
+
+/* ---- loading / error states ------------------------------------------ */
+.better-ncm-manager .plugin-market-container.loading svg { fill: #ddd !important; height: 28px !important; }
+.better-ncm-manager .plugin-market-container.loading div { font-size: 13px !important; color: #999 !important; }
+.better-ncm-manager .plugin-market-container.loading .error-actions > button {
+  height: 28px !important;
+  padding: 0 14px !important;
+  border-radius: 14px !important;
+  background: #f5f5f5 !important;
+  color: #333 !important;
+  font-size: 13px !important;
+}
+.better-ncm-manager .plugin-market-container.loading .error-actions > button:hover {
+  background: #ececec !important;
+}
+
+/* ---- settings panel --------------------------------------------------- */
+.better-ncm-manager .plugin-market-settings {
+  background: #fafafa !important;
+  border-radius: 10px !important;
+  padding: 14px 16px !important;
+}
+.better-ncm-manager .plugin-market-settings .plugin-market-settings-header {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  color: #333 !important;
+}
+.better-ncm-manager .plugin-market-settings .plugin-market-settings-content {
+  font-size: 13px !important;
+  gap: 12px !important;
+}
+.better-ncm-manager .plugin-market-settings-content .plugin-market-settings-item-title {
+  font-size: 13px !important;
+  color: #666 !important;
+}
+.better-ncm-manager .plugin-market-settings .plugin-market-settings-radio { font-size: 13px !important; }
+.better-ncm-manager .plugin-market-settings .plugin-market-settings-radio label span:hover,
+.better-ncm-manager .plugin-market-settings .plugin-market-settings-radio label input:checked + span {
+  background-color: #fdecec !important;
+  color: #ec4141 !important;
+}
+.better-ncm-manager .plugin-market-settings .plugin-market-settings-input input {
+  border: 1px solid #e5e5e5 !important;
+  border-radius: 6px !important;
+  background: #fff !important;
+  font-size: 13px !important;
+  color: #333 !important;
+  padding: 5px 10px !important;
+}
+.better-ncm-manager .plugin-market-settings .plugin-market-settings-input input:focus {
+  border-color: #ec4141 !important;
+  margin: 1px !important;
+}
+.better-ncm-manager .plugin-market-settings-additional-source-add {
+  border-radius: 14px !important;
+  font-size: 13px !important;
+  padding: 5px 12px !important;
+  background: #f2f2f2 !important;
+  color: #333 !important;
+}
+
+/* the plugin paints its text over the cover, so it sets a dark text-shadow on
+   title/author/description; now that the text sits under the cover on white that
+   shadow reads as a grey halo (the "washed out" look) */
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-title,
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-author,
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-description,
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-metas,
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-meta {
+  text-shadow: none !important;
+}
+
+/* metas: the plugin colours these for a dark cover (white at 65%), which is
+   invisible on the white card background */
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-metas {
+  justify-content: flex-start !important;
+  align-items: center !important;
+  column-gap: 10px !important;
+  row-gap: 4px !important;
+  font-size: 11px !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-metas .plugin-item-meta {
+  margin-right: 0 !important;
+  opacity: 1 !important;
+  color: #999 !important;
+  font-size: 11px !important;
+  line-height: 16px !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-metas .plugin-item-meta span {
+  color: #999 !important;
+  padding: 0 !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-metas .plugin-item-meta svg {
+  width: 12px !important;
+  height: 12px !important;
+  fill: #c4c4c4 !important;
+  vertical-align: -2px !important;
+  margin-right: 3px !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-metas .plugin-item-version .new-version {
+  color: #ec4141 !important;
+  font-weight: 600 !important;
+  font-size: 11px !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-incompatible-info {
+  color: #ec4141 !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-dependency-info {
+  color: #5c7cfa !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+}
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-category button:first-child::before {
+  right: 0 !important;
+  background: #ec4141 !important;
+}
+`;
+
+  function installMarketTheme() {
+    try {
+      if (document.getElementById('bn-compat-market-theme')) {
+        return;
+      }
+      var host = document.head || document.documentElement;
+      if (!host) { return; }
+      var style = document.createElement('style');
+      style.id = 'bn-compat-market-theme';
+      style.textContent = MARKET_CSS;
+      host.appendChild(style);
+    } catch (e) { /* cosmetic only */ }
+  }
 
   function installMirrorRewrite() {
     if (!window.fetch || window.fetch.__bnCompatMirrored) {
@@ -747,6 +1374,9 @@
     window.__bnNativeHardened = false;
   }
   try {
+    installMarketTheme();
+  } catch (e) { /* keep going */ }
+  try {
     installMirrorRewrite();
   } catch (e) { /* keep going */ }
   try {
@@ -755,6 +1385,7 @@
   try {
     startButtonKeeper();
   } catch (e) { /* keep going */ }
+
 
   diag('boot');
   setTimeout(function () { diag('t+1200'); }, 1200);

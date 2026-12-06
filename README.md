@@ -378,6 +378,35 @@ CEF 启动）。代价是每个渲染进程多花约 1.5 s 做自己的那轮解
 `stroke-width * 24 / 实际尺寸` 换算（viewBox 24、盒子 20 px → 1.8 用户单位 = 1.5 CSS px），
 颜色直接取相邻 `.cmd-icon` 的计算 `color`（实测 `rgba(40, 50, 72, 0.6)`）。
 
+### 管理页 / 插件市场改成本体风格（1.4.x）
+
+原来的市场页是"深色玻璃"那一套：卡片 150 px 高、文字压在封面上、hover 时信息栏从底部
+滑上来、`backdrop-filter: blur(10px)`、大投影、标签页 `transform: scale(1.1)`、4 px 红条
+带左右生长动画。放在网易云 3.1 里既不是同一种材质，动效也过重。
+
+现在由 bn-compat 注入一张 `<style id="bn-compat-market-theme">`，**所有选择器都以
+`.better-ncm-manager` 开头**，只覆盖外观、不碰结构（页面结构由打包的框架和
+`PluginMarket.plugin` 生成，仓库里改不了，所以规则统一带 `!important`）。取的是本体的
+设计值：白底、`#333` / `#666` / `#999` 三级文字、`#ec4141` 主色、8~10 px 圆角、13~14 px
+正文、hover 只改背景和透明度、`transition` 统一 150 ms、`animation-duration: 0`。
+
+卡片从"封面 + 浮在封面上的白字"改成"封面 + 封面下方的信息"，因此有两类原始样式必须清掉，
+否则白色卡片上会显得发灰甚至看不见：
+
+* `.plugin-item-meta span { color: hsla(0,0%,100%,.658) }` —— 给深色封面准备的白字，
+  放到白底上就是"版本号/星标数看不见"；
+* `text-shadow: 0 1px 3px rgba(0,0,0,.75)` —— 同样是为了压住封面，白底上变成一圈灰
+  晕，整体观感是"糊"。
+
+排版上描述区固定 `min-height: 36px`（两行），同一行的卡片元信息就能对齐，又不会出现
+空白撑高；市场网格 `minmax(206px, 1fr)`，980 px 宽的窗口下稳定三列。
+
+顺手记一个截图工具的坑：`PrintWindow` 必须在 **DPI-aware** 的进程里调用（
+`build/launcher-test/shot_window.ps1` 里先 `SetProcessDpiAwareness(2)`）。否则
+`GetWindowRect` 返回逻辑像素（125% 缩放下 1189×790），而 `PrintWindow` 输出整窗物理像素
+（1486×987），位图按逻辑尺寸分配就会把右侧和底部裁掉——看起来像"布局溢出"，其实是截图
+问题。
+
 ### 闪退：仍未复现，抓取方式
 
 在装了 `InfLinkrs-3.4.0` + `amll-ws-connector-0.1.4` 的同一份配置下，连续跑 40 分钟、
