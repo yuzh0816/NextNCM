@@ -1190,7 +1190,63 @@
     row.setAttribute('data-bncompat-row', String(row.clientWidth));
   }
 
+  // The manager header is drawn by the packed framework, which still calls itself
+  // "BetterNCM 1.3.4". This fork ships as NextNCM, so the title is rewritten in
+  // place; React restores its own text on every render, and pinButton() (running
+  // on the keeper interval) re-applies this.
+  var BRAND_NAME = 'NextNCM';
+  var BRAND_VERSION = '2.0';
+
+  function brandManager() {
+    try {
+      var heads = document.querySelectorAll('.bncm-mgr-header h1');
+      for (var i = 0; i < heads.length; i++) {
+        var h1 = heads[i];
+        for (var j = 0; j < h1.childNodes.length; j++) {
+          var node = h1.childNodes[j];
+          if (node.nodeType === 3) {
+            if (node.nodeValue && node.nodeValue.indexOf('BetterNCM') >= 0) {
+              node.nodeValue = node.nodeValue.replace(/BetterNCM/g, BRAND_NAME);
+            }
+          } else if (node.nodeType === 1 &&
+                     /^\s*v?\d+\.\d+/.test(node.textContent || '') &&
+                     node.textContent !== BRAND_VERSION) {
+            node.textContent = BRAND_VERSION;
+          }
+        }
+      }
+    } catch (e) { /* cosmetic only */ }
+  }
+
+  // The market mounts with no category selected -- the plugin only stores one once
+  // a tab is clicked -- so the tab row would show no active indicator at all.
+  // Select the first tab once per page load, and only when nothing is selected, so
+  // a category the user picked is never overridden.
+  var categoryNudged = false;
+  var categoryCheckedAt = 0;
+
+  function ensureCategorySelected() {
+    try {
+      if (categoryNudged) { return; }
+      var now = Date.now();
+      if (now - categoryCheckedAt < 2000) { return; }
+      categoryCheckedAt = now;
+      var tabs = document.querySelectorAll('.plugin-market-filter-category button');
+      if (!tabs.length) { return; }
+      for (var i = 0; i < tabs.length; i++) {
+        if (tabs[i].classList.contains('active')) {
+          categoryNudged = true;
+          return;
+        }
+      }
+      categoryNudged = true;
+      if (tabs[0]) { tabs[0].click(); }
+    } catch (e) { /* cosmetic only */ }
+  }
+
   function pinButton() {
+    brandManager();
+    ensureCategorySelected();
     return positionButton(adoptButton());
   }
 
@@ -1410,6 +1466,7 @@
   try {
     startButtonKeeper();
   } catch (e) { /* keep going */ }
+
 
 
 
