@@ -36,6 +36,10 @@
 
   var BUTTON_SIZE = 18;
   var REPIN_INTERVAL_MS = 600;
+  // Marks the entry node this script currently owns. The framework keeps
+  // inserting fresh clones, so "which node is mine" cannot be inferred from the
+  // document order.
+  var PINNED_ATTR = 'data-bncompat-pinned';
 
   // Temporary diagnostics: dump what the page actually sees (bridge shape, error
   // events, manager presence) through the payload's own write_file_text route.
@@ -56,6 +60,7 @@
         hasNativePlugin: !!(window.betterncm_native && window.betterncm_native.native_plugin),
         hasFs: !!(window.betterncm_native && window.betterncm_native.fs),
         autoUpdateBlocked: window.__bnAutoUpdateBlocked === true,
+        nativeHardened: window.__bnNativeHardened === true,
         buttonRect: (function () {
           try {
             var b = document.querySelector('[title="BetterNCM"]');
@@ -78,6 +83,27 @@
         })(),
         managers: document.querySelectorAll('.better-ncm-manager').length,
         buttons: document.querySelectorAll('[title="BetterNCM"]').length,
+        entryRow: (function () {
+          // [top offset inside the icon bar, visible entries, total entries]
+          try {
+            var bar = document.querySelector('[class^="IconBar_"]');
+            var all = document.querySelectorAll('[title="BetterNCM"]');
+            var visible = 0;
+            var top = null;
+            for (var i = 0; i < all.length; i++) {
+              var r = all[i].getBoundingClientRect();
+              if (r.width > 0 && r.height > 0) {
+                visible++;
+                if (top === null) {
+                  top = Math.round(r.top - (bar ? bar.getBoundingClientRect().top : 0));
+                }
+              }
+            }
+            return [top, visible, all.length];
+          } catch (e) {
+            return 'error: ' + e;
+          }
+        })(),
         pluginsInDom: document.querySelectorAll('.better-ncm-plugin-item').length,
         errors: DIAG_LOG.slice(0, 8),
         extra: extra || null
@@ -347,22 +373,65 @@
     });
   }
 
-  function pinButton() {
+  // Picks the node this script owns. Pure DOM bookkeeping, no layout reads, so
+  // it is cheap enough to run from the mutation observer.
+  //
+  // The framework appends a *fresh* clone on every header render (reloads,
+  // navigation, theme changes) and the copies we moved to <body> stay there.
+  // Document order is not a reliable "newest" signal: a clone inside the header
+  // precedes the copy in <body>, so taking the last match can pin a stale node
+  // and leave the live clone behind on the second row. Tag the node we adopted
+  // instead and always switch to a clone that is not tagged yet.
+  function adoptButton() {
     var body = document.body;
     if (!body) {
-      return false;
+      return null;
     }
     var list = buttons();
     if (list.length === 0) {
+      return null;
+    }
+    var button = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].getAttribute(PINNED_ATTR) !== '1') {
+        button = list[i];
+        break;
+      }
+    }
+    if (button) {
+      // A new clone appeared: retire the copies pinned earlier, then adopt this
+      // one (it carries the framework's own click listener).
+      for (var k = 0; k < list.length; k++) {
+        var old = list[k];
+        if (old !== button && old.getAttribute(PINNED_ATTR) === '1') {
+          old.style.display = 'none';
+          old.removeAttribute(PINNED_ATTR);
+        }
+      }
+      if (button.parentElement !== body) {
+        body.appendChild(button);
+      }
+      button.setAttribute(PINNED_ATTR, '1');
+      return button;
+    }
+    // Nothing new: keep the one we already own, as long as the client did not
+    // drop it from the document.
+    for (var j = 0; j < list.length; j++) {
+      if (list[j].getAttribute(PINNED_ATTR) === '1' &&
+          list[j].parentElement === body) {
+        return list[j];
+      }
+    }
+    return null; // our node was removed; wait for the next clone
+  }
+
+  // Places (and restyles) the adopted node. Reads the header geometry, so it is
+  // only called when the header actually changed.
+  function positionButton(button) {
+    var body = document.body;
+    if (!body || !button) {
       return false;
     }
-    // A re-injected framework clone is the newest node; keep that one and hide
-    // any leftover copies so the header never shows two entries.
-    for (var i = 0; i < list.length - 1; i++) {
-      list[i].style.display = 'none';
-    }
-    var button = list[list.length - 1];
-
     var bar = document.querySelector('[class^="IconBar_"]');
     var ops = bar && bar.querySelector('[class*="WindowOpBar"]');
     var anchorLeft;
@@ -377,9 +446,6 @@
       return false;
     }
 
-    if (button.parentElement !== body) {
-      body.appendChild(button);
-    }
     // The framework's own SVG is the dense BetterNCM logo, which clashes with
     // the thin line icons of the 3.x header. Swap in a stroke-only puzzle glyph
     // sized and coloured like its neighbours.
@@ -415,6 +481,10 @@
     }
     bindFallback(button);
     return true;
+  }
+
+  function pinButton() {
+    return positionButton(adoptButton());
   }
 
   // 24x24 bolt, drawn with the same thin stroke as the native header icons.
@@ -465,24 +535,42 @@
     window.__bnCompatKeeper = true;
     pinButton();
     fixMedia();
-    setInterval(function () {
-      pinButton();
-      fixMedia();
-    }, REPIN_INTERVAL_MS);
+    // Coalesce DOM churn: the client re-renders the header constantly (hover,
+    // theme, playback), and every new clone has to be adopted right away —
+    // otherwise the entry visibly jumps back into the second row until the
+    // 600 ms timer runs. Adoption is layout-free; only a fresh clone triggers a
+    // geometry read.
+    var scheduled = false;
+    function schedulePin() {
+      if (scheduled) {
+        return;
+      }
+      scheduled = true;
+      setTimeout(function () {
+        scheduled = false;
+        var adopted = adoptButton();
+        if (adopted) {
+          positionButton(adopted);
+        }
+        fixMedia();
+      }, 40);
+    }
+    setInterval(pinButton, REPIN_INTERVAL_MS);
     window.addEventListener('resize', pinButton);
     // The header mounts late and is replaced on navigation; catch both without
-    // relying on the timer alone.
-    window.addEventListener('DOMContentLoaded', function () {
-      pinButton();
-      fixMedia();
-    });
-    window.addEventListener('load', function () {
-      pinButton();
-      fixMedia();
-    });
+    // relying on the timer alone. childList only: our own style writes must not
+    // feed the observer, and one clone per render already triggers it.
+    try {
+      var observer = new MutationObserver(schedulePin);
+      observer.observe(document.body || document.documentElement, {
+        childList: true,
+        subtree: true
+      });
+    } catch (e) { /* keep the timer */ }
+    window.addEventListener('load', schedulePin);
+    window.addEventListener('DOMContentLoaded', schedulePin);
     if (document.readyState !== 'loading') {
-      pinButton();
-      fixMedia();
+      schedulePin();
     }
   }
 
@@ -524,12 +612,63 @@
     return patched;
   }
 
+  // InfLink-rs drives its Rust backend (backend.dll) through
+  // betterncm_native.native_plugin.call, and the payload executes those calls
+  // synchronously *on the JS thread* (v2_v8NativeCalls.cpp: api->function(args)).
+  // Its backend blocks inside `initialize`/`terminate`, so one click on the
+  // plugin's panel freezes the whole renderer — window becomes unresponsive,
+  // 11444 never opens, AMLL keeps waiting. A plugin must not be able to hang the
+  // shell, so drop exactly those two calls and let everything else through.
+  var HANGING_NATIVE_CALLS = {
+    'inflink.initialize': true,
+    'inflink.terminate': true
+  };
+  function hardenNativePlugin() {
+    var bridge = window.betterncm_native;
+    var plugin = bridge && bridge.native_plugin;
+    if (!plugin || typeof plugin.call !== 'function' ||
+        plugin.__bnCompatHardened) {
+      return false;
+    }
+    var original = plugin.call;
+    var patched = function (name) {
+      if (HANGING_NATIVE_CALLS[name]) {
+        try {
+          console.warn('[BN Compat] blocked a native call that hangs this ' +
+            'process:', name);
+        } catch (e) { /* ignore */ }
+        return '';
+      }
+      return original.apply(this, arguments);
+    };
+    try {
+      plugin.call = patched;
+    } catch (e) { /* fall through to defineProperty */ }
+    if (plugin.call !== patched) {
+      try {
+        Object.defineProperty(plugin, 'call', {
+          value: patched,
+          writable: true,
+          configurable: true,
+          enumerable: true
+        });
+      } catch (e) { return false; }
+    }
+    plugin.__bnCompatHardened = plugin.call === patched;
+    return plugin.__bnCompatHardened;
+  }
+
   // The shim is installed once per context (it must exist before the framework's
   // async init reaches its first native call); the button keeper always runs.
   try {
     window.__bnAutoUpdateBlocked = neutralizeAutoUpdate();
   } catch (e) {
     window.__bnAutoUpdateBlocked = false;
+  }
+  try {
+    window.__bnNativeHardened = hardenNativePlugin();
+  } catch (e) {
+    window.__bnNativeHardened = false;
   }
   try {
     installMirrorRewrite();

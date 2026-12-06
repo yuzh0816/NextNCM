@@ -192,19 +192,28 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
 - ✅ **`RefinedNowPlayingNext`（AMLL 风格，3.x 适配）可用。** 装上后正在播放页变成
   逐行歌词：当前行加粗高亮、其余行渐隐，背景主色跟随封面。这是目前 3.x 上最接近
   AMLL 观感的方案，已装在本机。
-- ❌ **`amll-ws-connector`（对接 AMLL Player 的 WS 服务器）跑不通。**
-  它自己的设置页能正常渲染（`ws://localhost:11444`、连接 / 自动连接 / 断线重连），
-  但顶部横幅一直提示「等待 InfLink.rs 插件超时」。根因是它的数据源 `InfLink-rs`：
-  那个插件的 `index.js` 调 `betterncm_native.native_plugin.call(...)` 去驱动
-  `backend.dll`（`native_plugin` 字段），而原生插件 API 只在**同一进程**里注册。
-  渲染进程载荷修好之后实测：`betterncm_native` 是真桥、
-  `native_plugin.getRegisteredAPIs()` 返回 `[]`——载荷给渲染进程传的是
-  `loadNativePluginDll(Main)`，`Plugin::loadNativePluginDll` 里
-  `processType & Renderer ? addNativeAPI : addNativeAPIEmpty` 判定为假，所以原生插件
-  DLL 虽然在渲染进程里 LoadLibrary 了，API 表却是空的，`native_plugin.call` 只会抛
-  `Invalid api id`。**这条链要通，必须让载荷在渲染进程里注册原生 API**
-  （改 `App::Init()`：渲染进程按 `Main | Renderer` 传，或直接用 `currentProcessType`），
-  属于必须重建 `BetterNCMII.dll` 才能做的事。两个插件已卸掉。
+- ❌ **`amll-ws-connector`（对接 AMLL Player 的 WS 服务器）仍然跑不通**，但原因查清了，
+  而且不是"原生 API 没注册"：
+
+  1. 渲染进程载荷修好之后，`native_plugin.getRegisteredAPIs()` **不是**空的——装上
+     `InfLinkrs-3.4.0` 后它返回 `inflink.dispatch` / `inflink.dispatchWithArrayBuffer` /
+     `inflink.initialize` / `inflink.registerEventCallback` / `inflink.registerLogger` /
+     `inflink.setLogLevel` / `inflink.terminate` 七个 API，原生插件 DLL 在渲染进程里是
+     真能用的。（之前记的 `[]` 只是当时没装原生插件。）
+  2. 真正的堵点在**同步调用 + 后端阻塞**：载荷的 `native_plugin.call` 是
+     `api->function(args)` 直接在 JS 线程上同步执行（`v2_v8NativeCalls.cpp` 的
+     `native_call`），而 InfLink-rs 的 `backend.dll` 在 `initialize` 里阻塞住了——
+     实测在管理面板点开 `InfLink-rs` 面板后（面板本身渲染正常，能看到 SMTC 选项），
+     再调 `inflink.initialize` 就**再也不返回**：该页面的 JS 线程整个卡死，
+     `11444` 端口始终没起来，`amll-ws-connector` 只能一直等。
+  3. 所以这条链要通，得让载荷把原生插件调用**派发到工作线程**（并保证回调能回到 JS），
+     或者让 InfLink-rs 的 `initialize` 变成非阻塞。两者都超出"改插件"的范围：
+     `InfLink-rs` 的 `initialize` 是插件自己的 Rust 代码，载荷那侧则要重建 `BetterNCMII.dll`。
+
+  **实用结论**：想要 AMLL 观感就继续用 `RefinedNowPlayingNext`；`InfLink-rs` 面板
+  偶尔点开会让客户端看起来"卡死"，装它的收益不大——留着会占一个原生插件槽，
+  建议卸掉（`%LOCALAPPDATA%\BetternCM\plugins\InfLinkrs-3.4.0.plugin` 与
+  `amll-ws-connector-0.1.4.plugin` 一起删，重启客户端即可）。
 
 
 ### 插件安装
@@ -301,20 +310,58 @@ CEF 启动）。代价是每个渲染进程多花约 1.5 s 做自己的那轮解
 
 **仍然存在的限制**（都要改载荷本身，本机只有 `C:\betterncm\v2_*.cpp` 反编译参考）：
 
-1. `native_plugin.getRegisteredAPIs()` 在渲染进程返回 `[]`：
-   `App::Init()` 给所有进程都传 `loadNativePluginDll(Main)`，而
-   `processType & Renderer ? addNativeAPI : addNativeAPIEmpty` 判假，原生插件 API 表是空的。
-   `InfLink-rs` / `amll-ws-connector` 因此仍然不可用（详见「AMLL 歌词接入结论」）。
+1. ~~`native_plugin.getRegisteredAPIs()` 在渲染进程返回 `[]`~~：**这条结论是错的**，当时
+   InfLink-rs 没装，`[]` 只说明"没有原生插件"。装上 `InfLinkrs-3.4.0` 后渲染进程实测拿到
+   `inflink.dispatch` / `inflink.initialize` / `inflink.registerEventCallback` 等 7 个 API，
+   也就是说渲染进程里的原生插件是能用的（`amll-ws-connector` 的数据源因此可达）。
 2. `App::~App()` 会 `fs::remove_all(datapath + "/plugins_runtime")`。载荷在渲染进程退出时
-   （关窗口、关 DevTools）如果执行了析构，就会把**共享**的 `plugins_runtime` 清空。
-   目前载荷把 `App` 对象一直挂着、实测没触发，但这是隐患；根治要靠「渲染进程用私有
-   datapath」或上面的进程角色判断。
+   如果执行了析构，就会把**共享**的 `plugins_runtime` 清空，而 `remove_all` 撞上别的进程
+   正在读的文件时会抛 `filesystem_error`——在析构函数里抛就是 `std::terminate`。
+   这是目前**唯一还没排除**的闪退嫌疑（见下）。
 3. 渲染进程注入仍是 opt-in：`BnBootstrap.rendererinject` 标记文件存在才开启。
    而且它**依赖 `BN Compat` 1.1.2+**（成因 2 的防线在它的 startup 脚本里），所以引导 DLL
    自己做了互锁：子进程里找不到 `%LOCALAPPDATA%\BetternCM\plugins\BnCompat.plugin` 时就
    不加载载荷，只打一行
    `BN Compat is not installed, keeping the payload out of child processes`。
    实测把插件改名后渲染进程照样活着（没有真桥、没有面板，但不会崩），改回来即恢复。
+
+### 入口图标偶尔掉回第二行（1.2.0 修）
+
+现象：点「重载插件」或页面重新渲染之后，闪电路由偶尔跑到顶栏第二行。
+
+根因不是定位算法，而是**"哪个节点才是最新的"判断错了**。框架每次重渲染都会新克隆一个
+`[title="BetterNCM"]` 塞进设置徽标里，而我们把上一份克隆搬到了 `<body>` 并保持显示。
+按文档顺序取最后一个于是取到了 **`<body>` 里那个旧的**：新的克隆被 `display:none` 藏起来，
+旧的继续被定位——两个都"在场"，看起来就像图标回到了第二行。
+
+修法（`plugins/bn-compat/startup_script.js`）：
+
+- 用 `data-bncompat-pinned="1"` 标记"这一份归我管"，每次优先接管**没有标记的新克隆**
+  （它带框架自己的点击监听），同时把旧的托管节点隐藏并摘掉标记；
+- 拆成 `adoptButton()`（纯 DOM，读不到布局，便宜）和 `positionButton()`（才读
+  `getBoundingClientRect`）；
+- 加 `MutationObserver({childList, subtree})` 监听，新克隆一出现就接管（40 ms 合并），
+  不再等 600 ms 定时器——那段空窗正是"肉眼看到掉到第二行"的时间；
+- 定时器保留作兜底，`resize` 也走同一条路径。
+
+实测：连续 6 次 `app.reloadIgnoreCache()`（等价于点「重载插件」）之后，每次
+`entryRow = [9, 1, 1]`——入口在图标条内、可见入口 1 个、总节点 1 个，没有重复也没有掉行。
+
+### 闪退：仍未复现，抓取方式
+
+在装了 `InfLinkrs-3.4.0` + `amll-ws-connector-0.1.4` 的同一份配置下，连续跑 40 分钟、
+中间触发 6 次重载，**没能复现**「程序将终止运行」；那段日志里唯一死掉的进程是载荷自己的
+`0x80000003`（`libcef.dll+0x2a3a424`，`int3`）发生在 14:02:14，紧接着客户端重启了。
+
+留了两件东西用来抓下一次：
+
+- `build\test-payload\BnBootstrap.capture` 现在**是开着的**：它把客户端 stderr 重定向到
+  `%TEMP%\nextncm-stderr-<pid>.log`，并记录未处理 C++ 异常的调用栈和抛出对象；
+- `bn-compat` 每次页面加载都往 `C:\betterncm\bncompat-diag.txt` 写一份状态
+  （`tag` / `nativeKeys` / `autoUpdateBlocked` / `entryRow` / `registeredApis` / `errors`）。
+
+再闪退的话，把 `C:\betterncm\bootstrap.log` 的最后 100 行和
+`%TEMP%\nextncm-stderr-*.log` 里对应时间的那份发出来就能定位。
 
 ### 下一步（需要重建 `BetterNCMII.dll`）
 
