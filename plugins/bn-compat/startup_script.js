@@ -160,14 +160,30 @@
   color: #333 !important;
   font-family: inherit !important;
 }
+/* Kill the plugin's animations, and disable transitions globally: a blanket
+   transition-duration made every style recalc in here schedule a transition,
+   which is what made the sidebar and the filter row feel sticky. Only the few
+   elements that should fade get an explicit transition below. */
 .better-ncm-manager *,
 .better-ncm-manager *::before,
 .better-ncm-manager *::after {
-  transition-duration: .15s !important;
-  transition-timing-function: ease-out !important;
+  transition-property: none !important;
   animation-duration: 0s !important;
   animation-delay: 0s !important;
   animation-iteration-count: 1 !important;
+}
+.better-ncm-manager .plugin-btn,
+.better-ncm-manager .plugin-item,
+.better-ncm-manager .plugin-item-preview,
+.better-ncm-manager .plugin-action-button,
+.better-ncm-manager .plugin-market-filter-category button,
+.better-ncm-manager .plugin-market-filter-sort > button,
+.better-ncm-manager .bncm-mgr-btns a,
+.better-ncm-manager .m-tool .itm,
+.better-ncm-manager .bncm-dep-badge {
+  transition-property: background-color, color, border-color, opacity, box-shadow !important;
+  transition-duration: .15s !important;
+  transition-timing-function: ease-out !important;
 }
 .better-ncm-manager ::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
 .better-ncm-manager ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, .14); border-radius: 3px; }
@@ -354,7 +370,12 @@
 }
 
 /* search field: grey pill, expands on focus, red outline while typing */
+/* the pill is the positioning context for the icon and the input; without
+   position: relative the absolutely positioned input resolved against the
+   filter row, so its box sat on top of the sort chips and clicking the middle of
+   the "search field" hit a sort button instead */
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-search {
+  position: relative !important;
   height: 32px !important;
   width: 32px !important;
   border-radius: 16px !important;
@@ -363,6 +384,7 @@
   margin: 0 10px 0 0 !important;
   padding: 0 !important;
   overflow: hidden !important;
+  cursor: text !important;
 }
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-search.filled,
 .better-ncm-manager .plugin-market-filter-search:focus-within {
@@ -371,10 +393,19 @@
   border-color: #ec4141 !important;
 }
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-search > input {
-  height: 30px !important;
+  position: absolute !important;
+  left: 0 !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
   font-size: 13px !important;
   color: #333 !important;
-  padding-left: 30px !important;
+  padding: 0 10px 0 30px !important;
   cursor: text !important;
 }
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-search.filled > input {
@@ -386,12 +417,16 @@
 }
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-search > svg,
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-search.filled > svg {
+  position: absolute !important;
   width: 15px !important;
   height: 15px !important;
   left: 11px !important;
+  top: 50% !important;
+  margin-top: -7.5px !important;
   fill: #999 !important;
   opacity: 1 !important;
   transform: none !important;
+  pointer-events: none !important;
 }
 
 /* sort chips: neutral outline group, red when active, no sliding arrow */
@@ -465,8 +500,11 @@
   display: flex !important;
   flex-direction: column !important;
   flex-wrap: nowrap !important;
-  background: transparent !important;
+  background: #fff !important;
+  border: 1px solid #ededed !important;
   border-radius: 10px !important;
+  padding: 8px 8px 10px !important;
+  box-sizing: border-box !important;
   box-shadow: none !important;
   backdrop-filter: none !important;
   overflow: visible !important;
@@ -474,13 +512,17 @@
   max-width: none !important;
 }
 .better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-preview {
-  height: 124px !important;
+  height: 168px !important;
   width: 100% !important;
   border-radius: 8px !important;
   background-color: #f4f4f4 !important;
 }
 .better-ncm-manager .plugin-item-wrapper .plugin-item:hover .plugin-item-preview {
   filter: brightness(.95);
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item:hover {
+  border-color: #e2e2e2 !important;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, .06) !important;
 }
 .better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-body,
 .better-ncm-manager .plugin-item-wrapper .plugin-item:hover .plugin-item-body {
@@ -554,10 +596,12 @@
 .better-ncm-manager .plugin-item-wrapper .plugin-item-meta { color: #bbb !important; }
 
 /* action buttons float on the cover, appear on hover */
+/* the card now has 8px of padding, so 8px from the padding box put the buttons on
+   the cover's rounded corner; 16px lands them 6px inside the cover */
 .better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-actions {
   position: absolute !important;
-  top: 8px !important;
-  right: 8px !important;
+  top: 16px !important;
+  right: 16px !important;
   height: auto !important;
   width: auto !important;
   padding: 0 !important;
@@ -565,7 +609,7 @@
   flex-direction: row !important;
   align-items: center !important;
   justify-content: flex-end !important;
-  gap: 6px !important;
+  gap: 4px !important;
   overflow: visible !important;
   background: transparent !important;
   opacity: 0 !important;
@@ -576,20 +620,20 @@
 }
 .better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-actions .plugin-action-button,
 .better-ncm-manager .plugin-item-wrapper .plugin-item:hover .plugin-action-button {
-  width: 28px !important;
-  height: 28px !important;
+  width: 26px !important;
+  height: 26px !important;
   padding: 0 !important;
-  border-radius: 14px !important;
+  border-radius: 13px !important;
   border: none !important;
   background: #fff !important;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .14) !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .18) !important;
   opacity: 1 !important;
   transform: none !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  color: #ec4141 !important;
-  fill: #ec4141 !important;
+  color: #666 !important;
+  fill: #666 !important;
 }
 .better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-actions .plugin-action-button:hover,
 .better-ncm-manager .plugin-item-wrapper .plugin-item:hover .plugin-action-button:hover {
@@ -620,41 +664,74 @@
   filter: none !important;
 }
 
-/* The plugin hangs a "被 xxx 依赖" strip under the card, absolutely positioned at
-   top: var(--card-height) and revealed on hover with a clip-path wipe. With the
-   card height now following its content that lands on top of the text, and its
-   backdrop-filter blurs whatever is underneath, so it becomes a normal block
-   below the card instead -- always visible, no wipe, no blur. */
+/* The plugin renders a "被 xxx 依赖" strip as a sibling of the card and reveals
+   it on hover with a clip-path wipe; that strip is hidden here, and the text is
+   moved into a small question mark next to the title by startup_script.js
+   (decorateCompatibility) where it shows up as a tooltip. */
 .better-ncm-manager .plugin-item-wrapper .plugin-item-compatibility-info {
-  position: static !important;
-  top: auto !important;
-  left: auto !important;
-  right: auto !important;
-  margin: 4px 0 0 !important;
-  padding: 0 !important;
-  background: transparent !important;
-  border-radius: 0 !important;
+  display: none !important;
+}
+/* the badge itself is a real element inserted after the title by
+   decorateCompatibility(), so it can be the tooltip's hover target on its own;
+   the bubble escapes the title's overflow clipping because it is not its child */
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-title {
+  display: inline-block !important;
+  vertical-align: middle !important;
+  width: max-content !important;
+  max-width: calc(100% - 22px) !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .bncm-dep-badge {
+  display: inline-block !important;
+  vertical-align: middle !important;
+  position: relative !important;
+  margin-left: 5px !important;
+  width: 14px !important;
+  height: 14px !important;
+  border-radius: 50% !important;
+  background: #f0f0f0 !important;
+  color: #999 !important;
+  font-size: 10px !important;
+  font-weight: 400 !important;
+  line-height: 14px !important;
+  text-align: center !important;
+  cursor: help !important;
+  z-index: 6 !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .bncm-dep-badge:hover {
+  background: #e8e8e8 !important;
+  color: #666 !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .bncm-dep-badge::after {
+  content: attr(data-tip) !important;
+  position: absolute !important;
+  left: -8px !important;
+  top: 20px !important;
+  width: max-content !important;
+  max-width: 220px !important;
+  padding: 5px 9px !important;
+  border-radius: 6px !important;
+  background: rgba(0, 0, 0, .78) !important;
+  color: #fff !important;
   font-size: 11px !important;
   font-weight: 400 !important;
   line-height: 16px !important;
-  color: #bbb !important;
+  white-space: normal !important;
+  text-align: left !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  z-index: 30 !important;
+  transition-property: opacity !important;
+  transition-duration: .15s !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item .bncm-dep-badge:hover::after {
   opacity: 1 !important;
-  clip-path: none !important;
-  backdrop-filter: none !important;
-  pointer-events: auto !important;
-  transition: none !important;
+  visibility: visible !important;
 }
-.better-ncm-manager .plugin-item-wrapper .plugin-item:hover + .plugin-item-compatibility-info {
-  opacity: 1 !important;
-  clip-path: none !important;
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-info {
+  overflow: visible !important;
 }
-.better-ncm-manager .plugin-item-wrapper .plugin-item.with-compatibility-info:hover,
-.better-ncm-manager .plugin-item-wrapper .plugin-item.with-compatibility-info:hover .plugin-item-body {
-  border-radius: 8px !important;
-}
-
-/* the blurred copy of the cover that fades in behind the info block: a dark
-   theme flourish that greys out the text on a white card */
+/* the blurred copy of the cover that fades in behind the info block */
 .better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-bg {
   display: none !important;
 }
@@ -684,6 +761,31 @@
   font-size: 15px !important;
   font-weight: 600 !important;
   color: #333 !important;
+}
+.better-ncm-manager .plugin-market-settings .plugin-market-settings-header .plugin-market-settings-button {
+  width: 22px !important;
+  height: 22px !important;
+  padding: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  color: #999 !important;
+  fill: currentColor !important;
+  opacity: 1 !important;
+  cursor: pointer !important;
+}
+.better-ncm-manager .plugin-market-settings .plugin-market-settings-header .plugin-market-settings-button:hover {
+  background: #efefef !important;
+  color: #333 !important;
+}
+.better-ncm-manager .plugin-market-settings .plugin-market-settings-header .plugin-market-settings-button svg {
+  width: 15px !important;
+  height: 15px !important;
+  fill: currentColor !important;
+  color: inherit !important;
 }
 .better-ncm-manager .plugin-market-settings .plugin-market-settings-content {
   font-size: 13px !important;
@@ -1190,6 +1292,45 @@
     row.setAttribute('data-bncompat-row', String(row.clientWidth));
   }
 
+  // The market renders a "被 xxx 依赖" strip as a sibling of every card. A strip
+  // under the card is noise, so the text becomes a small question mark after the
+  // title, and hovering only that mark shows the text as a tooltip (the theme's
+  // .bncm-dep-badge rules). The badge is a real element so it can be the hover
+  // target on its own; it is inserted as a *sibling* of the title, never inside
+  // it, because the title's text node belongs to React.
+  function decorateCompatibility() {
+    try {
+      var infos = document.querySelectorAll('.plugin-item-compatibility-info');
+      for (var i = 0; i < infos.length; i++) {
+        var info = infos[i];
+        var card = info.previousElementSibling;
+        if (!card || String(card.className || '').indexOf('plugin-item') < 0) {
+          continue;
+        }
+        var title = card.querySelector('.plugin-item-title');
+        if (!title || !title.parentNode) {
+          continue;
+        }
+        var tip = String(info.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!tip) {
+          continue;
+        }
+        var existing = card.querySelector('.bncm-dep-badge');
+        if (existing) {
+          if (existing.getAttribute('data-tip') !== tip) {
+            existing.setAttribute('data-tip', tip);
+          }
+          continue;
+        }
+        var badge = document.createElement('span');
+        badge.className = 'bncm-dep-badge';
+        badge.setAttribute('data-tip', tip);
+        badge.setAttribute('aria-label', tip);
+        badge.textContent = '?';
+        title.parentNode.insertBefore(badge, title.nextSibling);
+      }
+    } catch (e) { /* cosmetic only */ }
+  }
   // The manager header is drawn by the packed framework, which still calls itself
   // "BetterNCM 1.3.4". This fork ships as NextNCM, so the title is rewritten in
   // place; React restores its own text on every render, and pinButton() (running
@@ -1247,6 +1388,7 @@
   function pinButton() {
     brandManager();
     ensureCategorySelected();
+    decorateCompatibility();
     return positionButton(adoptButton());
   }
 

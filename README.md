@@ -423,6 +423,25 @@ CEF 启动）。代价是每个渲染进程多花约 1.5 s 做自己的那轮解
 引导 DLL 里那句日志 `BN Compat is not installed, keeping the payload out of child processes`
 同理是编译进去的字符串，没重编之前仍是旧名（见上一节）。
 
+### 插件市场细节（2.0）
+
+上一轮把页面刷成网易云 3.1 的样子，这一轮修的是「看着不对」的地方：
+
+* **「被 xxx 依赖」收进问号**：插件市场原本在卡片下方挂一条 `plugin-item-compatibility-info`
+  横条，hover 时用 clip-path 擦出来，会盖住描述。现在横条隐藏，文本挪进标题右侧一个
+  14px 的 `?` 圆点（`decorateCompatibility()` 在标题**同级**插入 `<span class="bncm-dep-badge">`，
+  不碰标题的文本节点——往 React 管理的文本节点里塞元素会让市场在下次渲染时抛错并卸载整个
+  管理页）。提示框是圆点的 `::after`，只有 hover 圆点才出现，`width: max-content` 保证
+  一行放得下。
+* **搜索框点不中**：胶囊是 32px 圆、展开 200px，但里面没有 `position: relative`，绝对定位的
+  `<input>` 于是相对筛选行定位，整个盒子压在排序按钮上面——点搜索实际点到的是排序。
+  现在胶囊自己做定位上下文，input 铺满胶囊、图标 `pointer-events: none`。
+* **卡片按钮**：`.plugin-item` 加了 8px 内边距，动作按钮原来按 padding box 定位，正好骑在
+  封面圆角上。改成 16px 内缩（离封面 6px），26px 白圆、灰色图标，hover 才变红。
+* **点击发黏**：全局 `transition-duration: .15s` 会让每次样式重算都排一次过渡，侧边栏和
+  筛选行因此发黏。现在全局 `transition-property: none`，只给真正要淡的元素单独开过渡。
+* **卡片边界**：`.plugin-item` 白底 + 1px `#ededed` 描边 + 10px 圆角，hover 只加深描边和
+  加一点阴影，不做位移。
 ### 闪退：仍未复现，抓取方式
 
 在装了 `InfLinkrs-3.4.0` + `amll-ws-connector-0.1.4` 的同一份配置下，连续跑 40 分钟、
