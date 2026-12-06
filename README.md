@@ -126,7 +126,7 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
   钉在皮肤图标与窗口按钮之间的空隙里，不推动原生布局。
 - ✅ **插件市场能正常打开**：`扩展` / `主题` 分栏、搜索框、排序按钮、插件卡片列表
   都渲染出来了，**每张卡片的封面图也能加载**（83 个 `preview` 全部 200；15 个插件本身
-  没有预览图）。默认源 `raw.gitcode.com` 在本机返回 `403 Forbidden`，`BN Compat` 会把
+  没有预览图）。默认源 `raw.gitcode.com` 在本机返回 `403 Forbidden`，`NextNCM` 会把
   失效镜像透明改写到 `https://ncm.enlysure.com/`（同一份 packed-plugins 仓库），并把
   卡片封面从失效域名改写到镜像。
 - ✅ **AMLL 风格歌词**：装了市场里的 `RefinedNowPlayingNext`（3.x 适配、AMLL 风格的
@@ -136,7 +136,7 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
   `window.betterncm_native`（`test` / `fs` / `app` / `native_plugin`），管理面板正常挂载，
   客户端不再弹「云音乐进程崩溃」。崩溃的两个成因和修法见
   「渲染进程载荷：崩溃已修复」。渲染进程注入仍是 opt-in 实验特性
-  （`BnBootstrap.rendererinject` 标记文件），因为它的安全前提是 `BN Compat` 1.1.2+
+  （`BnBootstrap.rendererinject` 标记文件），因为它的安全前提是 `NextNCM` 1.1.2+
   的那个防线（见下文）。
 
 ### 插件 UI 之前为什么出不来（已定位并修复）
@@ -162,7 +162,7 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
    框架把克隆出来的图标 `appendChild` 到设置图标的父节点；3.1.23 的图标行
    （`MiniModeIconBar_`，90×20）已经被三个 20px 徽标占满，且外层 `IconBar_`
    （200×36）容不下第四个，于是图标被挤到第二行、浮在内容区上方，连带把窗口按钮
-   也挤下去。`BN Compat` 在页面里常驻校正：把入口移动到 `<body>`、`position:fixed`
+   也挤下去。`NextNCM` 在页面里常驻校正：把入口移动到 `<body>`、`position:fixed`
    到皮肤图标与窗口按钮组之间的空隙（18×18，左右间距相等），完全不参与原生布局，
    并补一个“只在框架监听缺失时才生效”的点击兜底（捕获阶段快照 + 冒泡阶段比对，
    避免和框架自己的监听互相抵消）。
@@ -170,7 +170,7 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
    改成同一线宽的 24×24 细线闪电路径，`stroke="currentColor"` 直接取相邻原生图标的
    `color`，所以跟随主题；分隔线只 `visibility:hidden`（保留盒子，否则 flex 少 15px
    会把窗口按钮整体左移）。实测顶栏其它图标位置一个像素没动。
-4. 另外 `BN Compat` 还接管了插件市场的镜像：`raw.gitcode.com` / `raw.githubusercontent.com` /
+4. 另外 `NextNCM` 还接管了插件市场的镜像：`raw.gitcode.com` / `raw.githubusercontent.com` /
    `github.com/…/raw` / `bncm-plugin.microblock.cc` 这几个源在本机都不可用（403 或超时），
    脚本把 `fetch` 里指向它们的 URL 改写到 `https://ncm.enlysure.com/`，失败再退到
    `https://ghfast.top/<github raw>`。
@@ -180,7 +180,7 @@ nextncm-launcher --log <file>                      # 捕获客户端 stdout/stde
    里改：每轮扫描 `[style*="url("]` 与 `<img src>`，把命中失效域名的 URL 换成镜像，
    实测 83 个 `preview` 返回 200，卡片封面全部显示。
 5. **页面重新加载后要重新接管。** 客户端在「重载插件」/内部导航时会重建页头并重新注入
-   startup 脚本，所以 `BN Compat` 写成可重复执行：原生桥只装一次（已存在就跳过），
+   startup 脚本，所以 `NextNCM` 写成可重复执行：原生桥只装一次（已存在就跳过），
    入口按钮则常驻每 600 ms 重新定位，并始终取最新克隆出来的那个节点（旧副本隐藏），
    同时拦下 `document.body` 还没就绪的时序问题。实测 `location.reload()` 之后脚本会再跑
    一遍（临时插件写入的计数为 `run=2`），按钮位置与点击均保持正常。
@@ -301,7 +301,7 @@ CEF 启动）。代价是每个渲染进程多花约 1.5 s 做自己的那轮解
 没人接 → 线程 terminate → `__fastfail`。所以第一次异常（网络/文件失败被内层捕获）之后
 约 1 s 必死，实测总是「渲染进程起来 2–4 s 后消失」。
 
-修法（`BN Compat` 1.1.2+）：startup 脚本在框架的异步初始化还没回来之前，把
+修法（`NextNCM` 1.1.2+）：startup 脚本在框架的异步初始化还没回来之前，把
 `betterncm_native.app.auto_update` 换成空函数（`neutralizeAutoUpdate()`，先赋值、
 失败再 `Object.defineProperty`），插件维护留在浏览器侧。诊断文件
 `C:\betterncm\bncompat-diag.txt` 的 `autoUpdateBlocked` 字段就是这条防线的自检，
@@ -319,11 +319,11 @@ CEF 启动）。代价是每个渲染进程多花约 1.5 s 做自己的那轮解
    正在读的文件时会抛 `filesystem_error`——在析构函数里抛就是 `std::terminate`。
    这是目前**唯一还没排除**的闪退嫌疑（见下）。
 3. 渲染进程注入仍是 opt-in：`BnBootstrap.rendererinject` 标记文件存在才开启。
-   而且它**依赖 `BN Compat` 1.1.2+**（成因 2 的防线在它的 startup 脚本里），所以引导 DLL
+   而且它**依赖 `NextNCM` 1.1.2+**（成因 2 的防线在它的 startup 脚本里），所以引导 DLL
    自己做了互锁：子进程里找不到 `%LOCALAPPDATA%\BetternCM\plugins\BnCompat.plugin` 时就
    不加载载荷，只打一行
-   `BN Compat is not installed, keeping the payload out of child processes`。
-   实测把插件改名后渲染进程照样活着（没有真桥、没有面板，但不会崩），改回来即恢复。
+   `BN Compat is not installed, keeping the payload out of child processes`（这行是编译进引导 DLL 的字符串，改名后没重编所以仍是旧名）。
+   实测把插件目录改名后渲染进程照样活着（没有真桥、没有面板，但不会崩），改回来即恢复。
 
 ### 入口图标偶尔掉回第二行（1.2.0 修）
 
@@ -407,6 +407,22 @@ CEF 启动）。代价是每个渲染进程多花约 1.5 s 做自己的那轮解
 （1486×987），位图按逻辑尺寸分配就会把右侧和底部裁掉——看起来像"布局溢出"，其实是截图
 问题。
 
+### 插件改名 NextNCM（2.0）
+
+这个插件现在是 NextNCM 本体的一部分，名字和版本都改掉了：`manifest.json` 里
+`name` = `NextNCM`、`version` = `2.0.0`，插件列表里显示的就是 `NextNCM`。
+
+**但 `slug` 仍然必须是 `BnCompat`**，源码目录也仍然是 `plugins/bn-compat`：
+
+* `src/launcher/bootstrap/bn_bootstrap.cc:795` 用硬编码路径
+  `%LOCALAPPDATA%\BetternCM\plugins\BnCompat.plugin` 做互锁——子进程里找不到这个目录就
+  不加载载荷。改 slug 等于要重编引导 DLL，否则渲染进程注入会静默失效。
+* `tools/install-plugins.ps1` 按 manifest 的 `slug` 决定安装目录名，所以安装出来还是
+  `BnCompat.plugin`；目录名对用户不可见，只在资源管理器里能看到。
+
+引导 DLL 里那句日志 `BN Compat is not installed, keeping the payload out of child processes`
+同理是编译进去的字符串，没重编之前仍是旧名（见上一节）。
+
 ### 闪退：仍未复现，抓取方式
 
 在装了 `InfLinkrs-3.4.0` + `amll-ws-connector-0.1.4` 的同一份配置下，连续跑 40 分钟、
@@ -462,7 +478,7 @@ CEF 启动）。代价是每个渲染进程多花约 1.5 s 做自己的那轮解
   | --- | --- |
   | `BnBootstrap.capture` | 把客户端 stderr 重定向到 `%TEMP%\nextncm-stderr-<pid>.log`，并记录未处理 C++ 异常的调用栈与抛出对象 |
   | `BnBootstrap.probe` | 打印 `libcef.dll` 关键导出的入口字节、解析 `E9` 跳转目标，并对照 `cloudmusic.dll` 的 IAT 槽位（加载后立即 + 4 秒后各一次） |
-  | `BnBootstrap.rendererinject` | 挂钩 `libcef.dll!CreateProcessW`，把引导 DLL 也注入到 `--type=renderer` 子进程（实验性：需要 `BN Compat` 1.1.2+ 兜住 `app.auto_update`，见「渲染进程载荷：崩溃已修复」） |
+  | `BnBootstrap.rendererinject` | 挂钩 `libcef.dll!CreateProcessW`，把引导 DLL 也注入到 `--type=renderer` 子进程（实验性：需要 `NextNCM` 1.1.2+ 兜住 `app.auto_update`，见「渲染进程载荷：崩溃已修复」） |
   | `BnBootstrap.slowrenderer` | 渲染进程延迟 2.5 s 再加载载荷（排查时序用） |
   | `BnBootstrap.earlyload` | `libcef.dll` 一被映射就加载载荷（实验性） |
   | `BnBootstrap.syncshim` | 把 `cef_browser_host_create_browser`（异步）转发到已挂钩的 `_sync` 变体（实验性） |

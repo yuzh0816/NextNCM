@@ -1,10 +1,10 @@
 {
     "manifest_version": 1,
-    "name": "BN Compat",
+    "name": "NextNCM",
     "slug": "BnCompat",
-    "version": "1.5.1",
+    "version": "2.0.0",
     "author": "nextncm",
-    "description": "Shims window.betterncm_native over the local BetterNCM HTTP API so the manager UI can mount when the renderer payload is unavailable.",
+    "description": "NextNCM compatibility layer: shims window.betterncm_native over the local BetterNCM HTTP API so the manager UI can mount when the renderer payload is unavailable, and restyles the manager to match the client.",
     "ncm3-compatible": true,
     "startup_script": "startup_script.js",
     "injects": {

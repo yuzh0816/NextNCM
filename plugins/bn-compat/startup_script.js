@@ -511,9 +511,7 @@
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
 }
-.better-ncm-manager .plugin-item-wrapper .plugin-item:hover .plugin-item-title {
-  color: #ec4141 !important;
-}
+
 .better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-author {
   font-size: 12px !important;
   line-height: 18px !important;
@@ -622,12 +620,43 @@
   filter: none !important;
 }
 
-/* compatibility hint strip under a card */
+/* The plugin hangs a "被 xxx 依赖" strip under the card, absolutely positioned at
+   top: var(--card-height) and revealed on hover with a clip-path wipe. With the
+   card height now following its content that lands on top of the text, and its
+   backdrop-filter blurs whatever is underneath, so it becomes a normal block
+   below the card instead -- always visible, no wipe, no blur. */
 .better-ncm-manager .plugin-item-wrapper .plugin-item-compatibility-info {
-  background: #fafafa !important;
-  border-radius: 0 0 8px 8px !important;
+  position: static !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  margin: 4px 0 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border-radius: 0 !important;
   font-size: 11px !important;
-  color: #999 !important;
+  font-weight: 400 !important;
+  line-height: 16px !important;
+  color: #bbb !important;
+  opacity: 1 !important;
+  clip-path: none !important;
+  backdrop-filter: none !important;
+  pointer-events: auto !important;
+  transition: none !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item:hover + .plugin-item-compatibility-info {
+  opacity: 1 !important;
+  clip-path: none !important;
+}
+.better-ncm-manager .plugin-item-wrapper .plugin-item.with-compatibility-info:hover,
+.better-ncm-manager .plugin-item-wrapper .plugin-item.with-compatibility-info:hover .plugin-item-body {
+  border-radius: 8px !important;
+}
+
+/* the blurred copy of the cover that fades in behind the info block: a dark
+   theme flourish that greys out the text on a white card */
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-bg {
+  display: none !important;
 }
 
 /* ---- loading / error states ------------------------------------------ */
@@ -742,10 +771,6 @@
   color: #5c7cfa !important;
   font-size: 11px !important;
   font-weight: 600 !important;
-}
-.better-ncm-manager .plugin-market-filters .plugin-market-filter-category button:first-child::before {
-  right: 0 !important;
-  background: #ec4141 !important;
 }
 `;
 
@@ -1385,6 +1410,7 @@
   try {
     startButtonKeeper();
   } catch (e) { /* keep going */ }
+
 
 
   diag('boot');
