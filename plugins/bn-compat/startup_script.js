@@ -34,7 +34,7 @@
     /^https:\/\/bncm-plugin\.microblock\.cc\//
   ];
 
-  var BUTTON_SIZE = 18;
+  var BUTTON_SIZE = 20;
   var REPIN_INTERVAL_MS = 600;
   // Marks the entry node this script currently owns. The framework keeps
   // inserting fresh clones, so "which node is mine" cannot be inferred from the
@@ -84,10 +84,11 @@
         managers: document.querySelectorAll('.better-ncm-manager').length,
         buttons: document.querySelectorAll('[title="BetterNCM"]').length,
         entryRow: (function () {
-          // [top offset inside the icon bar, visible entries, total entries]
+          // [top offset inside the icon bar, visible entries, framework copies]
           try {
             var bar = document.querySelector('[class^="IconBar_"]');
-            var all = document.querySelectorAll('[title="BetterNCM"]');
+            var all = document.querySelectorAll(
+              '[title="BetterNCM"], [data-bncompat-entry]');
             var visible = 0;
             var top = null;
             for (var i = 0; i < all.length; i++) {
@@ -99,7 +100,8 @@
                 }
               }
             }
-            return [top, visible, all.length];
+            return [top, visible,
+                    document.querySelectorAll('[title="BetterNCM"]').length];
           } catch (e) {
             return 'error: ' + e;
           }
@@ -341,189 +343,263 @@
       return;
     }
     button.dataset.bnCompatBound = '1';
-    // Fallback only: snapshot the state during the capture phase, then let the
-    // framework's own listener run first (it was registered earlier) and only
-    // act when the state did not change, i.e. that listener is missing.
-    var openBefore = null;
+    // Fallback only: ask the framework's own button first (it sits inside the
+    // React root, so it still has its listener), then check whether the panel
+    // actually changed. If it did not, this node's click was a no-op and we do
+    // the toggle ourselves.
     button.addEventListener('click', function () {
+      var source = window.__bnEntrySource;
       var manager = document.querySelector('.better-ncm-manager');
-      openBefore = manager ? manager.classList.contains('ncmm-show') : null;
-    }, true);
-    button.addEventListener('click', function () {
-      var manager = document.querySelector('.better-ncm-manager');
-      if (!manager || openBefore === null) {
+      var openBefore = manager ? manager.classList.contains('ncmm-show') : null;
+      if (source && typeof source.click === 'function') {
+        try {
+          source.click();
+        } catch (e) { /* ignore */ }
+      }
+      if (manager === null) {
         return;
       }
-      var open = manager.classList.contains('ncmm-show');
-      if (open !== openBefore) {
-        return; // the framework handled it
-      }
-      var main = document.querySelector('.right-container, section.g-mn');
-      if (open) {
-        manager.classList.remove('ncmm-show');
-        if (main) {
-          main.style.display = '';
+      setTimeout(function () {
+        var current = document.querySelector('.better-ncm-manager');
+        if (!current) {
+          return;
         }
-      } else {
-        manager.classList.add('ncmm-show');
-        if (main) {
-          main.style.display = 'none';
+        if (current.classList.contains('ncmm-show') !== openBefore) {
+          return; // the framework handled it
         }
-      }
+        var main = document.querySelector('.right-container, section.g-mn');
+        if (openBefore) {
+          current.classList.remove('ncmm-show');
+          if (main) {
+            main.style.display = '';
+          }
+        } else {
+          current.classList.add('ncmm-show');
+          if (main) {
+            main.style.display = 'none';
+          }
+        }
+      }, 40);
     });
   }
 
-  // Picks the node this script owns. Pure DOM bookkeeping, no layout reads, so
-  // it is cheap enough to run from the mutation observer.
-  //
-  // The framework appends a *fresh* clone on every header render (reloads,
-  // navigation, theme changes) and the copies we moved to <body> stay there.
-  // Document order is not a reliable "newest" signal: a clone inside the header
-  // precedes the copy in <body>, so taking the last match can pin a stale node
-  // and leave the live clone behind on the second row. Tag the node we adopted
-  // instead and always switch to a clone that is not tagged yet.
+  var ENTRY_ID = 'bn-compat-entry';
+  var ENTRY_STYLE_ID = 'bn-compat-entry-style';
+
+  function ensureEntryStyle() {
+    if (document.getElementById(ENTRY_STYLE_ID)) {
+      return;
+    }
+    var css = document.createElement('style');
+    css.id = ENTRY_STYLE_ID;
+    css.textContent =
+      '#' + ENTRY_ID + '{cursor:pointer;opacity:.88;transition:opacity .12s ease;' +
+      'display:flex;align-items:center;justify-content:center;position:static;' +
+      'padding:0;margin:0;flex:0 0 auto}' +
+      '#' + ENTRY_ID + ':hover{opacity:1}' +
+      '#' + ENTRY_ID + ' svg{display:block}';
+    (document.head || document.documentElement).appendChild(css);
+  }
+
+  // Our own node: the framework keeps re-inserting its clones, so a node it does
+  // not know about is the only thing that stays where we put it.
+  function ensureEntry() {
+    ensureEntryStyle();
+    var node = document.getElementById(ENTRY_ID);
+    if (node) {
+      return node;
+    }
+    node = document.createElement('span');
+    node.id = ENTRY_ID;
+    node.setAttribute('role', 'button');
+    node.setAttribute('aria-label', 'BetterNCM');
+    node.setAttribute('data-bncompat-entry', '1');
+    node.innerHTML = ICON_SVG;
+    bindFallback(node);
+    return node;
+  }
+
+  // Hides the framework's own entry and hands its click listener to our node.
+  // Pure DOM bookkeeping, no layout reads.
   function adoptButton() {
-    var body = document.body;
-    if (!body) {
-      return null;
+    var group = document.querySelector('[class^="MiniModeIconBar_"]');
+    if (!group) {
+      return null; // header not rendered yet
     }
     var list = buttons();
-    if (list.length === 0) {
-      return null;
-    }
-    var button = null;
+    var source = null;
     for (var i = 0; i < list.length; i++) {
       if (list[i].getAttribute(PINNED_ATTR) !== '1') {
-        button = list[i];
+        source = list[i];
         break;
       }
     }
-    if (button) {
-      // A new clone appeared: retire the copies pinned earlier, then adopt this
-      // one (it carries the framework's own click listener).
+    if (source) {
+      // A new clone appeared: retire the one hidden before, hide this one too.
       for (var k = 0; k < list.length; k++) {
         var old = list[k];
-        if (old !== button && old.getAttribute(PINNED_ATTR) === '1') {
+        if (old !== source) {
           old.style.display = 'none';
           old.removeAttribute(PINNED_ATTR);
         }
       }
-      if (button.parentElement !== body) {
-        body.appendChild(button);
+      source.setAttribute(PINNED_ATTR, '1');
+      source.style.display = 'none';
+    } else {
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].getAttribute(PINNED_ATTR) === '1') {
+          source = list[j];
+          break;
+        }
       }
-      button.setAttribute(PINNED_ATTR, '1');
-      return button;
-    }
-    // Nothing new: keep the one we already own, as long as the client did not
-    // drop it from the document.
-    for (var j = 0; j < list.length; j++) {
-      if (list[j].getAttribute(PINNED_ATTR) === '1' &&
-          list[j].parentElement === body) {
-        return list[j];
+      if (!source) {
+        return null;
       }
     }
-    return null; // our node was removed; wait for the next clone
+    window.__bnEntrySource = source;
+
+    var entry = ensureEntry();
+    // Last child of the mail/settings/skin group: the group's own flex gap and the
+    // ":last-child has no margin" rule then give this node exactly the same
+    // spacing as its neighbours.
+    if (entry.parentElement !== group || entry.nextElementSibling !== null) {
+      var ops0 = document.querySelector('[class*="WindowOpBar"]');
+      if (ops0 && (typeof window.__bnRowAnchor !== 'number' ||
+          !isFinite(window.__bnRowAnchor))) {
+        // Remember the row width before the entry is appended (diagnostics).
+        window.__bnRowAnchor = ops0.getBoundingClientRect().right;
+      }
+      group.appendChild(entry);
+    }
+    return entry;
   }
 
-  // Places (and restyles) the adopted node. Reads the header geometry, so it is
-  // only called when the header actually changed.
-  function positionButton(button) {
-    var body = document.body;
-    if (!body || !button) {
+  // Matches the neighbouring icon boxes; reads layout, so it only runs when the
+  // header (or the window) changed.
+  function positionButton(entry) {
+    if (!entry || !entry.parentElement) {
       return false;
     }
-    var bar = document.querySelector('[class^="IconBar_"]');
-    var ops = bar && bar.querySelector('[class*="WindowOpBar"]');
-    var anchorLeft;
-    if (ops && ops.getBoundingClientRect().width > 0) {
-      anchorLeft = ops.getBoundingClientRect().left;
-    } else if (bar) {
-      anchorLeft = bar.getBoundingClientRect().right - 95;
-    } else {
-      return false; // header not rendered yet
+    var size = BUTTON_SIZE;
+    var neighbour = entry.previousElementSibling;
+    if (neighbour) {
+      var r = neighbour.getBoundingClientRect();
+      if (r.height >= 10 && r.height <= 40) {
+        size = Math.round(r.height);
+      }
     }
-    if (anchorLeft <= 0) {
-      return false;
-    }
-
-    // The framework's own SVG is the dense BetterNCM logo, which clashes with
-    // the thin line icons of the 3.x header. Swap in a stroke-only puzzle glyph
-    // sized and coloured like its neighbours.
-    dressIcon(button, bar);
-    // Sit exactly in the middle of the free slot between the last badge and the
-    // window buttons, so the two margins stay equal at any window width.
-    var row = bar && bar.querySelector('[class^="MiniModeIconBar_"]');
-    var gapStart = row ? row.getBoundingClientRect().right : anchorLeft - 21;
-    var left = gapStart + Math.max(0, (anchorLeft - gapStart - BUTTON_SIZE) / 2);
-    var style = button.style;
-    style.position = 'fixed';
-    style.left = left + 'px';
-    style.top = (ops && ops.getBoundingClientRect().width > 0
-      ? (ops.getBoundingClientRect().top +
-         (ops.getBoundingClientRect().height - BUTTON_SIZE) / 2)
-      : (bar.getBoundingClientRect().top +
-         (bar.getBoundingClientRect().height - BUTTON_SIZE) / 2)) + 'px';
-    style.width = BUTTON_SIZE + 'px';
-    style.height = BUTTON_SIZE + 'px';
-    style.margin = '0';
-    style.padding = '0';
-    style.display = 'flex';
-    style.alignItems = 'center';
-    style.justifyContent = 'center';
-    style.cursor = 'pointer';
-    style.pointerEvents = 'auto';
-    style.zIndex = '2147483000';
-    var svg = button.querySelector('svg');
+    entry.style.width = size + 'px';
+    entry.style.height = size + 'px';
+    var svg = entry.querySelector('svg');
     if (svg) {
-      svg.style.width = BUTTON_SIZE + 'px';
-      svg.style.height = BUTTON_SIZE + 'px';
-      svg.style.display = 'block';
+      svg.style.width = size + 'px';
+      svg.style.height = size + 'px';
     }
-    bindFallback(button);
+    decorateEntry(entry, document.querySelector('[class^="IconBar_"]'));
+    reserveRowSpace(entry);
     return true;
+  }
+
+  // The header is a fixed 9-column grid whose last column is 200 px wide — it
+  // was sized for exactly three icons plus the window buttons. The entry adds
+  // one more 20 px icon plus its 15 px gap, so lend that width to the last column
+  // and take it from the flexible user-info column: everything else stays put and
+  // the window buttons keep the exact position they had before the entry existed.
+  function reserveRowSpace(entry) {
+    var group = entry && entry.parentElement;
+    var bar = group && group.parentElement;
+    var row = bar && bar.parentElement;
+    if (!row) {
+      return;
+    }
+    if (row.getAttribute('data-bncompat-row') === String(row.clientWidth)) {
+      return;
+    }
+    row.style.gridTemplateColumns = '';
+    var cols = (window.getComputedStyle(row).gridTemplateColumns || '').split(' ');
+    if (cols.length < 5) {
+      return;
+    }
+    var previous = entry.previousElementSibling;
+    var gap = parseFloat(window.getComputedStyle(group).columnGap) || 0;
+    var margin = previous
+      ? parseFloat(window.getComputedStyle(previous).marginRight) || 0 : 0;
+    var extra = entry.offsetWidth + gap + margin;
+    var takeFrom = cols.length - 3; // flexible user-info column
+    var giveTo = cols.length - 1;   // the icon bar column
+    var from = parseFloat(cols[takeFrom]);
+    var to = parseFloat(cols[giveTo]);
+    if (!isFinite(from) || !isFinite(to) || from - extra < 120) {
+      return;
+    }
+    cols[takeFrom] = (from - extra) + 'px';
+    cols[giveTo] = (to + extra) + 'px';
+    row.style.gridTemplateColumns = cols.join(' ');
+    row.setAttribute('data-bncompat-row', String(row.clientWidth));
   }
 
   function pinButton() {
     return positionButton(adoptButton());
   }
 
-  // 24x24 bolt, drawn with the same thin stroke as the native header icons.
+
+
+  // 24x24 bolt, hollow like the client's own header icons: thin stroke,
+  // currentColor, and an inline fill:none so the page's `svg { fill: currentColor }`
+  // rule cannot turn it into a solid blob.
   var ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" ' +
     'fill="none" stroke="currentColor" stroke-width="1.5" ' +
-    'stroke-linecap="round" stroke-linejoin="round">' +
-    '<path d="M13.2 3 6 13.6h4.9L9.8 21l7.9-10.6h-5z"/>' +
+    'stroke-linecap="round" stroke-linejoin="round" style="fill:none">' +
+    '<path d="M13.2 3 6 13.6h4.9L9.8 21l7.9-10.6h-5z" fill="none"/>' +
     '</svg>';
 
-  var STYLE_ID = 'bn-compat-button-style';
-  function dressIcon(button, bar) {
-    if (!document.getElementById(STYLE_ID)) {
-      var css = document.createElement('style');
-      css.id = STYLE_ID;
-      css.textContent =
-        '[title="BetterNCM"]{opacity:.88;transition:opacity .12s ease}' +
-        '[title="BetterNCM"]:hover{opacity:1}';
-      (document.head || document.documentElement).appendChild(css);
+  // Copies the colour of a real header icon so the entry follows the theme, and
+  // keeps the divider between the icon row and the window buttons invisible
+  // without reclaiming its box (otherwise the window buttons shift left).
+  function decorateEntry(entry, bar) {
+    // Sample an actual icon (an <svg>, or the .cmd-icon span that colours it):
+    // the wrapper divs around them inherit the page text colour, not the icon
+    // grey, which is what made the entry look black next to its neighbours.
+    var sample = null;
+    if (bar) {
+      sample = bar.querySelector('.cmd-icon svg') ||
+               bar.querySelector('.cmd-icon');
     }
-    if (button.getAttribute('data-bncompat-icon') !== '1') {
-      button.setAttribute('data-bncompat-icon', '1');
-      button.innerHTML = ICON_SVG;
+    if (!sample) {
+      sample = entry.previousElementSibling;
     }
-    // Copy the colour and vertical rhythm from a real header icon so the entry
-    // follows the current theme instead of hard-coding a grey.
-    var sibling = bar && bar.querySelector('.cmd-icon');
-    if (sibling) {
-      var colour = window.getComputedStyle(sibling).color;
-      if (colour) {
-        button.style.color = colour;
+    if (sample) {
+      var cs = window.getComputedStyle(sample);
+      if (cs.color) {
+        entry.style.color = cs.color;
+      }
+      var svg = entry.querySelector('svg');
+      var path = entry.querySelector('svg path');
+      // Hollow like the neighbours: outline only, colour inherited via
+      // currentColor. The inline fill:none must win over the page's own
+      // `svg { fill: currentColor }` rule, otherwise the glyph turns solid.
+      if (svg) {
+        svg.style.fill = 'none';
+        svg.style.stroke = 'currentColor';
+        svg.style.display = 'block';
+      }
+      if (path) {
+        path.style.fill = 'none';
+        path.style.stroke = 'currentColor';
+        var stroke = parseFloat(cs.strokeWidth);
+        if (!(stroke > 0 && stroke < 4)) {
+          stroke = 1.5;
+        }
+        // The viewBox is 24 and the box is ~20 px: scale the stroke so the drawn
+        // line keeps the weight of the neighbouring icons.
+        var box = entry.getBoundingClientRect().width || 20;
+        path.style.strokeWidth = (stroke * 24 / box).toFixed(2);
       }
     }
-    // The divider between the icon row and the window buttons ends up behind the
-    // entry once it is pinned; hide the line but keep its box, otherwise the flex
-    // layout reclaims those 15px and shifts the window buttons to the left.
     if (bar) {
-      var dividers = bar.querySelectorAll('[class^="Divider_"]');
+      var dividers = bar.querySelectorAll("[class^=Divider_]");
       for (var d = 0; d < dividers.length; d++) {
-        dividers[d].style.visibility = 'hidden';
+        dividers[d].style.visibility = "hidden";
       }
     }
   }
