@@ -962,7 +962,14 @@
   // instead: in inline styles and in <img> elements.
   var URL_IN_STYLE = /url\((['"]?)([^'")]+)\1\)/g;
   function fixMedia() {
-    var nodes = document.querySelectorAll('[style*="url("]');
+    // Only the manager renders assets from the dead host (the market's covers and
+    // plugin icons). Walking the whole client page for them on every mutation was
+    // pure overhead, so bail out while the manager is not on the page.
+    var root = document.querySelector('.better-ncm-manager');
+    if (!root) {
+      return;
+    }
+    var nodes = root.querySelectorAll('[style*="url("]');
     for (var i = 0; i < nodes.length; i++) {
       var style = nodes[i].getAttribute('style');
       if (!style || style.indexOf('url(') === -1) {
@@ -976,7 +983,7 @@
         nodes[i].setAttribute('style', fixed);
       }
     }
-    var images = document.images;
+    var images = root.querySelectorAll('img');
     for (var j = 0; j < images.length; j++) {
       var src = images[j].getAttribute('src');
       var rewritten = mirrorUrl(src);
@@ -1190,7 +1197,12 @@
 
   // Hides the framework's own entry and hands its click listener to our node.
   // Pure DOM bookkeeping, no layout reads.
+  // Set by adoptButton() when the entry node had to be re-inserted; only that
+  // needs a geometry read afterwards.
+  var adoptChanged = false;
+
   function adoptButton() {
+    adoptChanged = false;
     var group = document.querySelector('[class^="MiniModeIconBar_"]');
     if (!group) {
       return null; // header not rendered yet
@@ -1231,7 +1243,7 @@
     // Last child of the mail/settings/skin group: the group's own flex gap and the
     // ":last-child has no margin" rule then give this node exactly the same
     // spacing as its neighbours.
-    if (entry.parentElement !== group || entry.nextElementSibling !== null) {
+    if (entry.parentElement !== group) {
       var ops0 = document.querySelector('[class*="WindowOpBar"]');
       if (ops0 && (typeof window.__bnRowAnchor !== 'number' ||
           !isFinite(window.__bnRowAnchor))) {
@@ -1239,6 +1251,7 @@
         window.__bnRowAnchor = ops0.getBoundingClientRect().right;
       }
       group.appendChild(entry);
+      adoptChanged = true;
     }
     return entry;
   }
@@ -1482,7 +1495,14 @@
     // 600 ms timer runs. Adoption is layout-free; only a fresh clone triggers a
     // geometry read.
     var scheduled = false;
-    function schedulePin() {
+    var lastMediaAt = 0;
+    function schedulePin(records) {
+      // A menu opening or a page switch produces hundreds of records in one go.
+      // Running layout work in the middle of that is what made the window stop
+      // responding; the 600 ms keeper picks the state up afterwards anyway.
+      if (records && records.length > 150) {
+        return;
+      }
       if (scheduled) {
         return;
       }
@@ -1490,10 +1510,14 @@
       setTimeout(function () {
         scheduled = false;
         var adopted = adoptButton();
-        if (adopted) {
+        if (adopted && adoptChanged) {
           positionButton(adopted);
         }
-        fixMedia();
+        var now = Date.now();
+        if (now - lastMediaAt >= 800) {
+          lastMediaAt = now;
+          fixMedia();
+        }
       }, 40);
     }
     setInterval(pinButton, REPIN_INTERVAL_MS);
