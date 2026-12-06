@@ -106,6 +106,22 @@
             return 'error: ' + e;
           }
         })(),
+        scriptSrcs: (function () {
+          try {
+            var out = [];
+            var tags = document.querySelectorAll('script[src]');
+            for (var i = 0; i < tags.length; i++) out.push(String(tags[i].src).slice(-80));
+            return out;
+          } catch (e) { return 'error: ' + e; }
+        })(),
+        bnResources: (function () {
+          try {
+            var list = performance.getEntriesByType('resource').map(function (e) { return e.name; });
+            return list.filter(function (u) {
+              return /betterncm|plugins_runtime|[.]plugin/i.test(u);
+            }).slice(0, 20);
+          } catch (e) { return 'error: ' + e; }
+        })(),
         pluginsInDom: document.querySelectorAll('.better-ncm-plugin-item').length,
         marketTheme: (function () {
           // bytes of the injected manager/market stylesheet; 0 means the theme
