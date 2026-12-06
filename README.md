@@ -440,7 +440,9 @@ CEF 启动）。代价是每个渲染进程多花约 1.5 s 做自己的那轮解
   封面圆角上。改成 16px 内缩（离封面 6px），26px 白圆、灰色图标，hover 才变红。
 * **点击发黏**：全局 `transition-duration: .15s` 会让每次样式重算都排一次过渡，侧边栏和
   筛选行因此发黏。现在全局 `transition-property: none`，只给真正要淡的元素单独开过渡。
-* **卡片边界**：`.plugin-item` 白底 + 1px `#ededed` 描边 + 10px 圆角，hover 只加深描边和
+* **封面左上角的角标**：那个插件/主题小图标和 `NEW` 标签是插件自己画的
+  （`plugin-item-state-indicator-container` 里的 `plugin-item-state-indicator`，
+  `new` 变体就是 NEW），直接 `display: none` 删掉。* **卡片边界**：`.plugin-item` 白底 + 1px `#ededed` 描边 + 10px 圆角，hover 只加深描边和
   加一点阴影，不做位移。
 ### 闪退：仍未复现，抓取方式
 

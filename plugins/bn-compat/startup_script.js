@@ -644,26 +644,11 @@
 }
 .better-ncm-manager .plugin-action-button svg { width: 14px !important; height: 14px !important; }
 
-/* state badge ("已安装") as a white pill on the cover */
-.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-state-indicator-container {
-  top: 8px !important;
-  left: 8px !important;
-  padding: 0 !important;
-  background: transparent !important;
-}
+/* the plugin/theme icon and the "NEW" tag in the cover's top-left corner */
+.better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-state-indicator-container,
 .better-ncm-manager .plugin-item-wrapper .plugin-item .plugin-item-state-indicator {
-  width: 20px !important;
-  height: 20px !important;
-  padding: 4px !important;
-  box-sizing: border-box !important;
-  border-radius: 10px !important;
-  background: rgba(255, 255, 255, .92) !important;
-  fill: #666 !important;
-  opacity: 1 !important;
-  margin-right: 0 !important;
-  filter: none !important;
+  display: none !important;
 }
-
 /* The plugin renders a "被 xxx 依赖" strip as a sibling of the card and reveals
    it on hover with a clip-path wipe; that strip is hidden here, and the text is
    moved into a small question mark next to the title by startup_script.js
