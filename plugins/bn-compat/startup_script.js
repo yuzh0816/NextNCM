@@ -190,74 +190,108 @@
 .better-ncm-manager ::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, .26); }
 .better-ncm-manager ::-webkit-scrollbar-track { background: transparent; }
 
-/* ---- header: avatar + title + pill buttons + two icon tools ----------- */
+/* ---- header: avatar + name on the left, actions as ghost buttons ---------- */
 .better-ncm-manager .bncm-mgr-header {
   align-items: center !important;
-  padding: 20px 0 16px !important;
+  padding: 18px 0 14px !important;
+  gap: 0 !important;
 }
 .better-ncm-manager .bncm-mgr-header > img {
-  width: 56px !important;
-  height: 56px !important;
+  width: 48px !important;
+  height: 48px !important;
   border-radius: 12px !important;
-  margin-right: 16px !important;
+  margin-right: 14px !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .06) !important;
 }
 .better-ncm-manager .bncm-mgr-header h1 {
-  font-size: 20px !important;
+  font-size: 19px !important;
   font-weight: 600 !important;
-  line-height: 28px !important;
-  color: #333 !important;
-  margin: 0 0 8px !important;
+  line-height: 24px !important;
+  color: #222 !important;
+  margin: 0 0 6px !important;
   display: flex !important;
   align-items: baseline !important;
-  gap: 8px !important;
+  gap: 7px !important;
+  letter-spacing: .2px !important;
 }
 .better-ncm-manager .bncm-mgr-header h1 span {
-  font-size: 13px !important;
+  font-size: 12px !important;
   font-weight: 400 !important;
-  color: #999 !important;
+  color: #aaa !important;
   opacity: 1 !important;
 }
+/* the actions are text buttons: no frame until the pointer is on them */
 .better-ncm-manager .bncm-mgr-btns {
   display: flex !important;
   flex-wrap: wrap !important;
   align-items: center !important;
-  gap: 8px !important;
+  gap: 0 !important;
+  margin-left: -10px !important;
 }
 .better-ncm-manager .bncm-mgr-btns .button-item {
-  height: 28px !important;
-  padding: 0 14px !important;
-  border-radius: 14px !important;
-  border: 1px solid #e5e5e5 !important;
-  background: #fff !important;
-  color: #333 !important;
+  height: 26px !important;
+  padding: 0 10px !important;
+  border-radius: 13px !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: #666 !important;
   font-size: 13px !important;
   line-height: 26px !important;
   white-space: nowrap !important;
   box-shadow: none !important;
+  transition-property: background-color, color !important;
+  transition-duration: .15s !important;
 }
 .better-ncm-manager .bncm-mgr-btns .button-item:hover {
-  background: #f7f7f7 !important;
-  border-color: #ddd !important;
+  background: #f2f2f2 !important;
+  color: #111 !important;
 }
+.better-ncm-manager .bncm-mgr-btns .button-item:active {
+  background: #ececec !important;
+}
+/* the last one is a state, not an action: a grey label with a status dot */
 .better-ncm-manager .bncm-mgr-btns .button-item:last-child {
-  background: #f5f5f5 !important;
-  border-color: transparent !important;
-  color: #999 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  background: transparent !important;
+  color: #aaa !important;
+  cursor: default !important;
   pointer-events: none !important;
+  padding-left: 14px !important;
 }
-.better-ncm-manager .m-tool { display: flex !important; gap: 4px !important; }
+.better-ncm-manager .bncm-mgr-btns .button-item:last-child::before {
+  content: "" !important;
+  width: 5px !important;
+  height: 5px !important;
+  border-radius: 50% !important;
+  background: #3ecf6e !important;
+  margin-right: 6px !important;
+  flex: 0 0 auto !important;
+}
+/* the two round tools on the far right */
+.better-ncm-manager .m-tool {
+  display: flex !important;
+  gap: 2px !important;
+  margin-left: auto !important;
+}
 .better-ncm-manager .m-tool .itm {
-  width: 28px !important;
-  height: 28px !important;
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 15px !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  border-radius: 50% !important;
   color: #999 !important;
-  cursor: pointer !important;
+  fill: #999 !important;
+  background: transparent !important;
+  transition-property: background-color, color, fill !important;
+  transition-duration: .15s !important;
 }
-.better-ncm-manager .m-tool .itm svg { width: 20px !important; height: 20px !important; }
-.better-ncm-manager .m-tool .itm:hover { background: #f4f4f4 !important; color: #333 !important; }
+.better-ncm-manager .m-tool .itm:hover {
+  background: #f2f2f2 !important;
+  color: #333 !important;
+  fill: #333 !important;
+}
 
 /* ---- left plugin list ------------------------------------------------- */
 .better-ncm-manager .loaded-plugins-list {
@@ -369,28 +403,29 @@
   fill: #333 !important;
 }
 
-/* search field: grey pill, expands on focus, red outline while typing */
-/* the pill is the positioning context for the icon and the input; without
-   position: relative the absolutely positioned input resolved against the
-   filter row, so its box sat on top of the sort chips and clicking the middle of
-   the "search field" hit a sort button instead */
+/* ---- filter row: the search field and the four sort chips read as one row of
+   round 30px targets on the same baseline. The selected chip is a light red pill
+   with a red icon instead of a solid red block, which is how the client marks a
+   chosen filter; the search field is the same grey circle and grows into a field
+   on focus. ---- */
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-search {
   position: relative !important;
-  height: 32px !important;
-  width: 32px !important;
-  border-radius: 16px !important;
-  border: 1px solid transparent !important;
-  background: #f4f4f4 !important;
-  margin: 0 10px 0 0 !important;
+  height: 30px !important;
+  width: 30px !important;
+  border-radius: 15px !important;
+  border: 0 !important;
+  background: #f5f5f5 !important;
+  margin: 0 2px 0 0 !important;
   padding: 0 !important;
   overflow: hidden !important;
   cursor: text !important;
+  transition-property: width, background-color !important;
+  transition-duration: .18s !important;
 }
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-search.filled,
 .better-ncm-manager .plugin-market-filter-search:focus-within {
-  width: 200px !important;
-  background: #fff !important;
-  border-color: #ec4141 !important;
+  width: 190px !important;
+  background: #f2f2f2 !important;
 }
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-search > input {
   position: absolute !important;
@@ -405,81 +440,76 @@
   background: transparent !important;
   font-size: 13px !important;
   color: #333 !important;
-  padding: 0 10px 0 30px !important;
+  padding: 0 10px 0 29px !important;
   cursor: text !important;
 }
-.better-ncm-manager .plugin-market-filters .plugin-market-filter-search.filled > input {
-  color: #333 !important;
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-search > input::placeholder {
+  color: #aaa !important;
 }
-.better-ncm-manager .plugin-market-filters .plugin-market-filter-search > input::placeholder,
-.better-ncm-manager .plugin-market-filters .plugin-market-filter-search.filled > input::placeholder {
-  color: #bbb !important;
-}
-.better-ncm-manager .plugin-market-filters .plugin-market-filter-search > svg,
-.better-ncm-manager .plugin-market-filters .plugin-market-filter-search.filled > svg {
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-search > svg {
   position: absolute !important;
-  width: 15px !important;
-  height: 15px !important;
-  left: 11px !important;
+  width: 14px !important;
+  height: 14px !important;
+  left: 9px !important;
   top: 50% !important;
-  margin-top: -7.5px !important;
+  margin-top: -7px !important;
   fill: #999 !important;
   opacity: 1 !important;
   transform: none !important;
   pointer-events: none !important;
 }
+.better-ncm-manager .plugin-market-filter-search:focus-within > svg {
+  fill: #666 !important;
+}
 
-/* sort chips: neutral outline group, red when active, no sliding arrow */
+/* the four sort chips: no group frame, no separators, no red block */
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-sort {
-  gap: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 2px !important;
   max-width: none !important;
   opacity: 1 !important;
 }
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > svg {
-  width: 15px !important;
-  height: 15px !important;
-  margin-right: 8px !important;
-  fill: #bbb !important;
-  opacity: 1 !important;
+  display: none !important;
 }
-.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button {
-  height: 28px !important;
-  padding: 0 10px !important;
-  border: 1px solid #e5e5e5 !important;
-  border-right: none !important;
-  background: #fff !important;
-  opacity: 1 !important;
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button,
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button:first-of-type,
+.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button:last-of-type {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 30px !important;
+  height: 30px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 15px !important;
+  background: transparent !important;
   box-shadow: none !important;
+  opacity: 1 !important;
+  color: #999 !important;
+  transition-property: background-color, color !important;
+  transition-duration: .15s !important;
 }
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button:hover {
-  background: #f7f7f7 !important;
+  background: #f5f5f5 !important;
+  color: #666 !important;
 }
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button.active {
-  background: #ec4141 !important;
-  border-color: #ec4141 !important;
-  color: #fff !important;
+  background: #fdecec !important;
+  color: #ec4141 !important;
 }
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button svg,
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button.active svg {
-  width: 15px !important;
-  height: 15px !important;
+  width: 16px !important;
+  height: 16px !important;
+  color: inherit !important;
   fill: currentColor !important;
-  color: #999 !important;
   transform: none !important;
-}
-.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button.active svg {
-  color: #fff !important;
 }
 .better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button::after {
   content: "" !important;
   opacity: 0 !important;
-}
-.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button:first-of-type {
-  border-radius: 6px 0 0 6px !important;
-}
-.better-ncm-manager .plugin-market-filters .plugin-market-filter-sort > button:last-of-type {
-  border-radius: 0 6px 6px 0 !important;
-  border-right: 1px solid #e5e5e5 !important;
 }
 
 /* ---- market: cards ---------------------------------------------------- */
