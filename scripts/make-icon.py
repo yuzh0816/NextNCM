@@ -44,6 +44,21 @@ def square(image):
     return image.crop((left, top, left + side, top + side))
 
 
+def trim(image):
+    """Drop the transparent margin the store logo is padded with.
+
+    Square310x310Logo.scale-400.png is 1240x1240 but the artwork only covers
+    620x620 of it (25% clear on every side), so an untrimmed icon draws at half
+    the size of a normal desktop icon.
+    """
+    box = image.getbbox()
+    if not box:
+        return image
+    trimmed = image.crop(box)
+    print("trimmed:", image.size, "->", trimmed.size)
+    return trimmed
+
+
 def write_ico(image, path, sizes):
     frames = []
     for size in sizes:
@@ -74,7 +89,7 @@ def write_ico(image, path, sizes):
 
 
 def main():
-    image = square(load_source())
+    image = trim(square(load_source()))
     targets = [
         os.path.join(REPO, "src", "launcher", "ncm.ico"),
         os.path.join(REPO, "build", "launcher-test", "ncm.ico"),
