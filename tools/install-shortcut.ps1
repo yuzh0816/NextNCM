@@ -1,4 +1,4 @@
-﻿# Creates (or refreshes) a desktop shortcut that launches NetEase Cloud Music
+# Creates (or refreshes) a desktop shortcut that launches NetEase Cloud Music
 # with the BetterNCM bootstrap preloaded, so a normal double click gives an
 # already injected client.
 #
@@ -27,21 +27,21 @@ if (-not (Test-Path $bootstrap)) {
 
 # Grab the client icon when it is not there yet (best effort: the MSIX package
 # directory is readable, so the icon of cloudmusic.exe can be extracted).
+#
+# Note: ExtractAssociatedIcon only ever produces a single 32x32 frame, and an
+# Explorer view at 48/256 px upscales that into a blurry icon. scripts/make-icon.py
+# builds a proper 16..256 .ico from the package's 1240 px logo instead, and the
+# launcher exe embeds it (src/launcher/launcher.rc), so the shortcut normally just
+# points at the exe and never needs a loose .ico at all.
 if (-not (Test-Path $icon)) {
-    try {
-        Add-Type -AssemblyName System.Drawing
-        $client = Get-ChildItem 'C:\Program Files\WindowsApps' -Directory |
-            Where-Object { $_.Name -like '1F8B0F94.122165AE053F*' } |
-            ForEach-Object { Get-ChildItem $_.FullName -Recurse -Filter cloudmusic.exe -ErrorAction SilentlyContinue } |
-            Select-Object -First 1
-        if ($client) {
-            $extracted = [System.Drawing.Icon]::ExtractAssociatedIcon($client.FullName)
-            $stream = [System.IO.File]::Create($icon)
-            $extracted.Save($stream)
-            $stream.Close()
+    $generator = Join-Path $repo 'scripts\make-icon.py'
+    $python = (Get-Command python -ErrorAction SilentlyContinue)
+    if ((Test-Path $generator) -and $python) {
+        try {
+            & $python.Source $generator | Out-Host
+        } catch {
+            Write-Warning "图标生成失败：$($_.Exception.Message)"
         }
-    } catch {
-        Write-Warning "图标提取失败，快捷方式将使用默认图标：$($_.Exception.Message)"
     }
 }
 
@@ -53,9 +53,9 @@ $shortcut = $shell.CreateShortcut($lnk)
 $shortcut.TargetPath = $exe
 $shortcut.Arguments = '--bootstrap "' + $bootstrap + '"'
 $shortcut.WorkingDirectory = $repo
-if (Test-Path $icon) {
-    $shortcut.IconLocation = "$icon,0"
-}
+# Prefer the generated .ico (16..256 frames); the exe carries the same icon, so
+# either way Explorer has real pixels for a 48 px desktop and a 256 px view.
+$shortcut.IconLocation = if (Test-Path $icon) { "$icon,0" } else { "$exe,0" }
 $shortcut.Description = '启动网易云音乐并注入 BetterNCM'
 $shortcut.WindowStyle = 1
 $shortcut.Save()
