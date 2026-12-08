@@ -32,7 +32,7 @@
 
   function dump(tag) {
     say('=== ' + tag + ' ===');
-    var btns = document.querySelectorAll('a[title="BetterNCM"], [title="BetterNCM"]');
+    var btns = document.querySelectorAll('a[title="NextNCM"], [title="NextNCM"]');
     say('bn_titled=' + btns.length);
     var mgrs = document.querySelectorAll('.better-ncm-manager');
     say('manager=' + mgrs.length);
@@ -77,7 +77,7 @@
     }
     say('frames=' + window.frames.length + ' styles=' + document.querySelectorAll('style').length);
 
-    var bn = document.querySelector('[title="BetterNCM"]');
+    var bn = document.querySelector('[title="NextNCM"]');
     if (bn) {
       var bp = bn.parentElement, br = bn.getBoundingClientRect(), bcs = window.getComputedStyle(bn);
       say('bn parent=' + bp.tagName + ' cls="' + cls(bp) + '" rect=' + rect(bn) +
@@ -114,7 +114,7 @@
   var n = 0;
   function loop() {
     if (n === 3) {
-      var btn = document.querySelector('[title="BetterNCM"]');
+      var btn = document.querySelector('[title="NextNCM"]');
       if (btn) {
         say('--- clicking ---');
         try { btn.click(); say('click_ok'); } catch (e) { say('click_error=' + e); }

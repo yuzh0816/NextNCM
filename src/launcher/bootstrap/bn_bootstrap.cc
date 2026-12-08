@@ -38,7 +38,7 @@
 //   * Failures stay visible: every step logs, and a failed payload load is
 //     retried instead of latching a "done" flag.
 //
-// Diagnostics are appended to C:\betterncm\bootstrap.log (or
+// Diagnostics are appended to <NextNCM data directory>\bootstrap.log (or
 // %TEMP%\nextncm-bootstrap.log when that directory is not writable). Set
 // NEXTNCM_BOOTSTRAP_LOG=0 to keep only errors.
 
@@ -49,6 +49,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include "../../../payload/src/NextNCMConfig.h"
 
 #include <cstdarg>
 #include <cstdint>
@@ -69,6 +70,14 @@ namespace {
 
 constexpr wchar_t kPayloadName[] = L"BetterNCMII.dll";
 
+// Use the exact same full NextNCM override/default mapping as the payload.
+// Bootstrap and payload are deployed together after data migration. Directory
+// presence cannot select compatibility: their BnCompat lookup and extraction
+// lock must always refer to the same root, including in renderer processes.
+std::wstring data_path() {
+  return nextncm_config::current_data_path();
+}
+
 wchar_t g_log_path[MAX_PATH * 2]{};
 bool g_log_enabled = true;
 // Set when the BnBootstrap.capture marker exists: turns on the heavier
@@ -76,9 +85,13 @@ bool g_log_enabled = true;
 bool g_capture_diagnostics = false;
 
 void init_log_path(HMODULE self) {
-  // Prefer the same directory BetterNCM itself uses so users find one log;
-  // fall back to %TEMP% when it is not writable (fresh machine, no data dir).
-  const wchar_t *candidates[] = {L"C:\\betterncm\\bootstrap.log", nullptr};
+  // Keep diagnostics beside NextNCM data, with a per-user temporary fallback.
+  wchar_t data_log[MAX_PATH * 2]{};
+  const std::wstring preferred = data_path() + L"\\bootstrap.log";
+  if (preferred.size() < MAX_PATH * 2) {
+    wcscpy_s(data_log, preferred.c_str());
+  }
+  const wchar_t *candidates[] = {data_log, nullptr};
   wchar_t temp_path[MAX_PATH * 2]{};
   DWORD n = GetTempPathW(static_cast<DWORD>(sizeof(temp_path) / sizeof(wchar_t)),
                          temp_path);
@@ -742,14 +755,7 @@ bool is_child_process() {
 }
 
 std::wstring plugin_lock_path() {
-  wchar_t local[MAX_PATH * 2]{};
-  const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH * 2);
-  if (len == 0 || len >= MAX_PATH * 2) {
-    return {};
-  }
-  std::wstring path(local, len);
-  path += L"\\BetternCM\\PLUGIN_EXTRACTING_LOCK.lock";
-  return path;
+  return data_path() + L"\\PLUGIN_EXTRACTING_LOCK.lock";
 }
 
 
@@ -786,13 +792,7 @@ bool payload_allowed_here() {
   if (!is_child_process()) {
     return true;
   }
-  wchar_t local[MAX_PATH * 2]{};
-  const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH * 2);
-  if (len == 0 || len >= MAX_PATH * 2) {
-    return true;
-  }
-  std::wstring path(local, len);
-  path += L"\\BetternCM\\plugins\\BnCompat.plugin";
+  const std::wstring path = data_path() + L"\\plugins\\BnCompat.plugin";
   if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
     return true;
   }

@@ -1,5 +1,5 @@
-# Creates (or refreshes) a desktop shortcut that launches NetEase Cloud Music
-# with the BetterNCM bootstrap preloaded, so a normal double click gives an
+﻿# Creates (or refreshes) a desktop shortcut that launches NetEase Cloud Music
+# with the NextNCM bootstrap preloaded, so a normal double click gives an
 # already injected client.
 #
 #   pwsh -File tools\install-shortcut.ps1
@@ -8,7 +8,7 @@
 # window, the launcher log goes to %TEMP%\nextncm-launcher.log.
 
 param(
-    [string]$Name = '网易云音乐 (BetterNCM)'
+    [string]$Name = '网易云音乐 (NextNCM)'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -56,7 +56,7 @@ $shortcut.WorkingDirectory = $repo
 # Prefer the generated .ico (16..256 frames); the exe carries the same icon, so
 # either way Explorer has real pixels for a 48 px desktop and a 256 px view.
 $shortcut.IconLocation = if (Test-Path $icon) { "$icon,0" } else { "$exe,0" }
-$shortcut.Description = '启动网易云音乐并注入 BetterNCM'
+$shortcut.Description = '启动网易云音乐并注入 NextNCM'
 $shortcut.WindowStyle = 1
 $shortcut.Save()
 

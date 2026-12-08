@@ -1447,7 +1447,7 @@ int wmain(int argc, wchar_t **argv) {
     std::wstring message =
         L"网易云音乐启动或注入失败。\n\n日志：";
     message += note[0] ? note : L"(不可用)";
-    MessageBoxW(nullptr, message.c_str(), L"BetterNCM 启动器",
+    MessageBoxW(nullptr, message.c_str(), L"NextNCM 启动器",
                 MB_ICONERROR | MB_OK);
   }
   return rc;

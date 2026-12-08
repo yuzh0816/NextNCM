@@ -1,4 +1,4 @@
-# Installs the bundled BetterNCM plugins into the live payload data directory.
+# Installs the bundled BetterNCM-compatible plugins into NextNCM's data directory.
 #
 #   powershell -ExecutionPolicy Bypass -File tools\install-plugins.ps1
 #
@@ -11,7 +11,7 @@
 # Passing -Diagnostics also installs bn-probe.
 
 param(
-    [string]$DataPath = "$env:LOCALAPPDATA\BetternCM",
+    [string]$DataPath,
     [switch]$Diagnostics
 )
 
@@ -19,6 +19,10 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $repo = Split-Path -Parent $PSScriptRoot
+if (-not $DataPath) {
+    Import-Module (Join-Path $PSScriptRoot 'NextNCM.DataPath.psm1') -Force
+    $DataPath = Resolve-NextNCMDataPath
+}
 $pluginsDir = Join-Path $DataPath 'plugins'
 
 if (-not (Test-Path $pluginsDir)) {
@@ -81,4 +85,4 @@ if ($Diagnostics) {
         Write-Host "  removed $($_.Name) (use -Diagnostics to keep it)"
     }
 }
-Write-Host "Done. Restart NetEase Cloud Music through the BetterNCM shortcut."
+Write-Host "Done. Restart NetEase Cloud Music through the NextNCM shortcut."

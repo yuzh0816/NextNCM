@@ -41,125 +41,6 @@
   // document order.
   var PINNED_ATTR = 'data-bncompat-pinned';
 
-  // Temporary diagnostics: dump what the page actually sees (bridge shape, error
-  // events, manager presence) through the payload's own write_file_text route.
-  var DIAG_LOG = [];
-  function diag(tag, extra) {
-    try {
-      if (typeof BETTERNCM_API_PATH === 'undefined' ||
-          typeof BETTERNCM_API_KEY === 'undefined') {
-        return;
-      }
-      var info = {
-        tag: tag,
-        at: Math.round(performance.now()),
-        url: String(location.href),
-        ready: document.readyState,
-        nativeType: typeof window.betterncm_native,
-        nativeKeys: window.betterncm_native ? Object.keys(window.betterncm_native) : null,
-        hasNativePlugin: !!(window.betterncm_native && window.betterncm_native.native_plugin),
-        hasFs: !!(window.betterncm_native && window.betterncm_native.fs),
-        autoUpdateBlocked: window.__bnAutoUpdateBlocked === true,
-        nativeHardened: window.__bnNativeHardened === true,
-        buttonRect: (function () {
-          try {
-            var b = document.querySelector('[title="BetterNCM"]');
-            if (!b) return null;
-            var r = b.getBoundingClientRect();
-            return [Math.round(r.left), Math.round(r.top),
-                    Math.round(r.width), Math.round(r.height)];
-          } catch (e) {
-            return 'error: ' + e;
-          }
-        })(),
-        registeredApis: (function () {
-          try {
-            var np = window.betterncm_native && window.betterncm_native.native_plugin;
-            if (!np || typeof np.getRegisteredAPIs !== 'function') return null;
-            return np.getRegisteredAPIs();
-          } catch (e) {
-            return 'error: ' + e;
-          }
-        })(),
-        managers: document.querySelectorAll('.better-ncm-manager').length,
-        buttons: document.querySelectorAll('[title="BetterNCM"]').length,
-        entryRow: (function () {
-          // [top offset inside the icon bar, visible entries, framework copies]
-          try {
-            var bar = document.querySelector('[class^="IconBar_"]');
-            var all = document.querySelectorAll(
-              '[title="BetterNCM"], [data-bncompat-entry]');
-            var visible = 0;
-            var top = null;
-            for (var i = 0; i < all.length; i++) {
-              var r = all[i].getBoundingClientRect();
-              if (r.width > 0 && r.height > 0) {
-                visible++;
-                if (top === null) {
-                  top = Math.round(r.top - (bar ? bar.getBoundingClientRect().top : 0));
-                }
-              }
-            }
-            return [top, visible,
-                    document.querySelectorAll('[title="BetterNCM"]').length];
-          } catch (e) {
-            return 'error: ' + e;
-          }
-        })(),
-        scriptSrcs: (function () {
-          try {
-            var out = [];
-            var tags = document.querySelectorAll('script[src]');
-            for (var i = 0; i < tags.length; i++) out.push(String(tags[i].src).slice(-80));
-            return out;
-          } catch (e) { return 'error: ' + e; }
-        })(),
-        bnResources: (function () {
-          try {
-            var list = performance.getEntriesByType('resource').map(function (e) { return e.name; });
-            return list.filter(function (u) {
-              return /betterncm|plugins_runtime|[.]plugin/i.test(u);
-            }).slice(0, 20);
-          } catch (e) { return 'error: ' + e; }
-        })(),
-        pluginsInDom: document.querySelectorAll('.better-ncm-plugin-item').length,
-        marketTheme: (function () {
-          // bytes of the injected manager/market stylesheet; 0 means the theme
-          // did not get into the document
-          try {
-            var s = document.getElementById('bn-compat-market-theme');
-            return s ? String(s.textContent || '').length : 0;
-          } catch (e) { return 'error: ' + e; }
-        })(),
-        errors: DIAG_LOG.slice(0, 8),
-        extra: extra || null
-      };
-      fetch(BETTERNCM_API_PATH + '/fs/write_file_text?path=' +
-            encodeURIComponent('C:/betterncm/bncompat-diag.txt'), {
-        method: 'POST',
-        headers: { BETTERNCM_API_KEY: BETTERNCM_API_KEY },
-        body: JSON.stringify(info, null, 1)
-      });
-    } catch (e) { /* diagnostics must never break the page */ }
-  }
-  try {
-    window.addEventListener('error', function (e) {
-      DIAG_LOG.push('error: ' + (e && e.message) + ' @' + (e && e.filename) + ':' + (e && e.lineno));
-    });
-    window.addEventListener('unhandledrejection', function (e) {
-      var r = e && e.reason;
-      DIAG_LOG.push('rejection: ' + (r && (r.stack || r.message) || String(r)));
-    });
-    var origErr = console.error;
-    console.error = function () {
-      try {
-        DIAG_LOG.push('console.error: ' + Array.prototype.join.call(arguments, ' '));
-      } catch (e) { /* ignore */ }
-      return origErr.apply(console, arguments);
-    };
-  } catch (e) { /* ignore */ }
-
-
   // NetEase Cloud Music 3.1 look for the manager page + plugin market.
   // The hosting styles come from the packed framework and the market plugin, so
   // this is a plain override layer scoped to .better-ncm-manager.
@@ -1263,7 +1144,7 @@
   // header and re-injects this script on reloads.
   // ---------------------------------------------------------------------------
   function buttons() {
-    return document.querySelectorAll('[title="BetterNCM"]');
+    return document.querySelectorAll('[title="NextNCM"]');
   }
 
   function bindFallback(button) {
@@ -1340,7 +1221,7 @@
     node = document.createElement('span');
     node.id = ENTRY_ID;
     node.setAttribute('role', 'button');
-    node.setAttribute('aria-label', 'BetterNCM');
+    node.setAttribute('aria-label', 'NextNCM');
     node.setAttribute('data-bncompat-entry', '1');
     node.innerHTML = ICON_SVG;
     bindFallback(node);
@@ -1511,12 +1392,11 @@
       }
     } catch (e) { /* cosmetic only */ }
   }
-  // The manager header is drawn by the packed framework, which still calls itself
-  // "BetterNCM 1.3.4". This fork ships as NextNCM, so the title is rewritten in
-  // place; React restores its own text on every render, and pinButton() (running
-  // on the keeper interval) re-applies this.
+  // Framework branding is now NextNCM at source. Keep only a legacy-title
+  // compatibility rewrite. Never overwrite the native runtime's actual version
+  // (and never rewrite arbitrary numeric manager fields) with a fabricated brand
+  // version: third-party plugins rely on accurate version information.
   var BRAND_NAME = 'NextNCM';
-  var BRAND_VERSION = '2.0';
 
   function brandManager() {
     try {
@@ -1525,14 +1405,9 @@
         var h1 = heads[i];
         for (var j = 0; j < h1.childNodes.length; j++) {
           var node = h1.childNodes[j];
-          if (node.nodeType === 3) {
-            if (node.nodeValue && node.nodeValue.indexOf('BetterNCM') >= 0) {
-              node.nodeValue = node.nodeValue.replace(/BetterNCM/g, BRAND_NAME);
-            }
-          } else if (node.nodeType === 1 &&
-                     /^\s*v?\d+\.\d+/.test(node.textContent || '') &&
-                     node.textContent !== BRAND_VERSION) {
-            node.textContent = BRAND_VERSION;
+          if (node.nodeType === 3 && node.nodeValue &&
+              node.nodeValue.indexOf('BetterNCM') >= 0) {
+            node.nodeValue = node.nodeValue.replace(/BetterNCM/g, BRAND_NAME);
           }
         }
       }
@@ -1694,7 +1569,7 @@
   // The payload exposes betterncm_native.app.auto_update to page code, and the
   // framework calls it on every main frame. It starts a detached thread that
   // downloads plugin updates and removes/replaces files under
-  // %LOCALAPPDATA%\BetternCM\plugins, i.e. the exact files the browser process
+  // %LOCALAPPDATA%\NextNCM\plugins, i.e. the exact files the browser process
   // is reading at the same time. Its error path throws again from *inside* a
   // catch block (util::FetchWebContent), and an exception escaping that thread
   // terminates the renderer (exit 0xC0000409, "云音乐进程崩溃"). Plugin
@@ -1803,8 +1678,5 @@
 
 
 
-  diag('boot');
-  setTimeout(function () { diag('t+1200'); }, 1200);
-  setTimeout(function () { diag('t+4000'); }, 4000);
 
 })();

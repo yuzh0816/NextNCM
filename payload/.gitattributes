@@ -1,0 +1,4 @@
+*.h linguist-vendored
+# Import libraries are required to build; do not treat them as text.
+*.lib binary
+resource/**/*.plugin binary
