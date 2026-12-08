@@ -1,4 +1,4 @@
-﻿// NextNCM launcher & DLL injector for the Microsoft Store (MSIX) NCM client.
+// NextNCM launcher & DLL injector for the Microsoft Store (MSIX) NCM client.
 //
 // Validated against NetEase Cloud Music 3.1.23.204814 (MSIX x64, CEF
 // 91.0.4472.169 / Chromium 91) on Windows 11. The 3.1.x Store packaging is
@@ -134,7 +134,13 @@ std::vector<int> parse_package_version(const std::wstring &name) {
     if (piece.empty()) {
       break;
     }
-    parts.push_back(std::stoi(piece));
+    // A package name is not guaranteed to be numeric; stoi throws on anything
+    // else and an exception here would abort the whole launcher.
+    try {
+      parts.push_back(std::stoi(piece));
+    } catch (const std::exception &) {
+      break;
+    }
     if (dot == std::wstring::npos) {
       break;
     }
@@ -293,20 +299,30 @@ std::wstring process_command_line(DWORD pid) {
     return {};
   }
   // ProcessCommandLineInformation = 60: a UNICODE_STRING header followed by
-  // the command line itself, so a generous fixed buffer is enough.
+  // the command line itself. `Buffer` in that header is an address in the
+  // *target* process, so the string has to be read from right behind the header
+  // in our own copy - dereferencing the pointer took the launcher down.
   std::vector<BYTE> buffer(0x8000);
   ULONG needed = 0;
   LONG status =
       query(proc, 60, buffer.data(), static_cast<ULONG>(buffer.size()), &needed);
+  if (status < 0 && needed > buffer.size()) {
+    buffer.resize(needed);
+    status = query(proc, 60, buffer.data(),
+                   static_cast<ULONG>(buffer.size()), &needed);
+  }
   CloseHandle(proc);
   if (status < 0) {
     return {};
   }
   auto *header = reinterpret_cast<ProcessCommandLine *>(buffer.data());
-  if (!header->Buffer || header->Length == 0) {
+  if (!header->Buffer || header->Length == 0 ||
+      header->Length > buffer.size() - sizeof(ProcessCommandLine)) {
     return {};
   }
-  return std::wstring(header->Buffer, header->Length / sizeof(wchar_t));
+  return std::wstring(
+      reinterpret_cast<const wchar_t *>(buffer.data() + sizeof(ProcessCommandLine)),
+      header->Length / sizeof(wchar_t));
 }
 
 const wchar_t *kind_name(ProcessKind kind) {
@@ -977,6 +993,25 @@ void print_usage() {
 
 // The windowed build has no console: send stdout/stderr to a log file so the
 // launcher still leaves a trace when started from a shortcut.
+//
+// _wfreopen_s closes the stream before it reopens it, so a failed open - which is
+// exactly what a second launcher gets while the first one holds the log - leaves
+// stdout/stderr closed, and the next printf trips the CRT invalid-parameter
+// handler. That handler fail-fasts the process (0xC0000409) with no dialog, which
+// is what a double-clicked shortcut looked like: nothing at all. Every open is
+// therefore retried on a per-pid file and finally on NUL, so the standard streams
+// are always valid.
+static bool redirect_stream(FILE *target, const std::wstring &path) {
+  FILE *stream = nullptr;
+  if (_wfreopen_s(&stream, path.c_str(), L"a", target) == 0 && stream) {
+    // freopen resets the buffering mode; a launcher that stays alive would
+    // otherwise keep its log empty until it exits.
+    std::setvbuf(target, nullptr, _IONBF, 0);
+    return true;
+  }
+  return false;
+}
+
 void ensure_output_target() {
   if (GetConsoleWindow() != nullptr) {
     return;
@@ -985,16 +1020,28 @@ void ensure_output_target() {
   if (!GetTempPathW(MAX_PATH, temp)) {
     return;
   }
+  const std::wstring prefix = std::wstring(temp) + L"nextncm-launcher";
+  const std::wstring shared = prefix + L".log";
+  const std::wstring own = prefix + L"-" +
+                           std::to_wstring(GetCurrentProcessId()) + L".log";
   // A windowed process has no console, so send the usual printf traffic to a
-  // log file instead of letting it disappear.
-  std::wstring path = std::wstring(temp) + L"nextncm-launcher.log";
-  FILE *stream = nullptr;
-  if (_wfreopen_s(&stream, path.c_str(), L"a", stdout) == 0 && stream) {
-    _wfreopen_s(&stream, path.c_str(), L"a", stderr);
-    // freopen resets the buffering mode; a launcher that stays alive would
-    // otherwise keep its log empty until it exits.
-    std::setvbuf(stdout, nullptr, _IONBF, 0);
-    std::setvbuf(stderr, nullptr, _IONBF, 0);
+  // log file instead of letting it disappear. Prefer the shared file; when a
+  // second instance already holds it, fall back to a per-pid file, and finally
+  // to NUL - a closed stdout must never be left behind.
+  std::wstring used;
+  if (redirect_stream(stdout, shared)) {
+    used = shared;
+  } else if (redirect_stream(stdout, own)) {
+    used = own;
+  } else {
+    FILE *nul = nullptr;
+    _wfreopen_s(&nul, L"NUL", L"w", stdout);
+  }
+  if (!used.empty()) {
+    redirect_stream(stderr, used);
+  } else {
+    FILE *nul = nullptr;
+    _wfreopen_s(&nul, L"NUL", L"w", stderr);
   }
 }
 
@@ -1238,7 +1285,8 @@ int run(int argc, wchar_t **argv) {
     int injected = 0;
     std::set<DWORD> done;
     for (DWORD pid : existing) {
-      ProcessKind kind = classify_command_line(process_command_line(pid));
+      std::wstring cmd = process_command_line(pid);
+      ProcessKind kind = classify_command_line(cmd);
       if (kind == ProcessKind::Renderer && skip_renderers) {
         continue;
       }
@@ -1290,8 +1338,16 @@ int run(int argc, wchar_t **argv) {
     if (follow_seconds > 0) {
       watcher = std::thread(
           [&] {
-            done = run_follow({}, browser_injectee, renderer_injectee, use_bootstrap, skip_renderers,
-                              follow_seconds);
+            // An exception escaping a thread is std::terminate, i.e. another silent
+            // 0xC0000409. The watcher is best effort, so swallow and carry on.
+            try {
+              done = run_follow({}, browser_injectee, renderer_injectee, use_bootstrap, skip_renderers,
+                                follow_seconds);
+            } catch (const std::exception &error) {
+              std::printf("[nextncm] watcher failed: %s\n", error.what());
+            } catch (...) {
+              std::printf("[nextncm] watcher failed: unknown exception\n");
+            }
           });
     }
 
@@ -1369,7 +1425,19 @@ int run(int argc, wchar_t **argv) {
 int wmain(int argc, wchar_t **argv) {
   ensure_output_target();
   const bool headless = GetConsoleWindow() == nullptr;
-  const int rc = run(argc, argv);
+  // Nothing may escape from here: an unhandled C++ exception turns into abort() and
+  // the windowed build dies with 0xC0000409 and no message at all, which is exactly
+  // what a double-clicked shortcut looks like when it "does nothing".
+  int rc = 1;
+  try {
+    rc = run(argc, argv);
+  } catch (const std::exception &error) {
+    std::printf("[nextncm] launcher failed: %s\n", error.what());
+    rc = 1;
+  } catch (...) {
+    std::printf("[nextncm] launcher failed: unknown exception\n");
+    rc = 1;
+  }
   if (rc != 0 && headless) {
     wchar_t note[MAX_PATH] = {};
     wchar_t temp[MAX_PATH] = {};
