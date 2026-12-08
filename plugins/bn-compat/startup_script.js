@@ -767,21 +767,7 @@
   display: none !important;
 }
 
-/* ---- loading / error states ------------------------------------------ */
-.better-ncm-manager .plugin-market-container.loading svg { fill: #ddd !important; height: 28px !important; }
-.better-ncm-manager .plugin-market-container.loading div { font-size: 13px !important; color: #999 !important; }
-.better-ncm-manager .plugin-market-container.loading .error-actions > button {
-  height: 28px !important;
-  padding: 0 14px !important;
-  border-radius: 14px !important;
-  background: #f5f5f5 !important;
-  color: #333 !important;
-  font-size: 13px !important;
-}
-.better-ncm-manager .plugin-market-container.loading .error-actions > button:hover {
-  background: #ececec !important;
-}
-
+/* the loading / error states are themed further down, next to the notice */
 /* ---- settings panel --------------------------------------------------- */
 .better-ncm-manager .plugin-market-settings {
   background: #fafafa !important;
@@ -904,6 +890,165 @@
   color: #5c7cfa !important;
   font-size: 11px !important;
   font-weight: 600 !important;
+}
+
+/* ---- reload notice ------------------------------------------------------
+   The market pins a 50px #444 slab to the bottom-right edge of the window: it
+   starts inside the sidebar, runs the full content width and sets an 18px label
+   that belongs to no scale in the client. Replace it with the client's own toast
+   language: one compact white card over the content, a tinted round badge and a
+   red pill action. The selectors are unscoped on purpose - .reload-notice does
+   not exist anywhere else in the client. */
+.reload-notice {
+  position: fixed !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: 92px !important;
+  width: auto !important;
+  max-width: min(560px, calc(100% - 340px)) !important;
+  height: 46px !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 16px !important;
+  margin: 0 !important;
+  padding: 0 8px 0 16px !important;
+  border: 1px solid rgba(0, 0, 0, .045) !important;
+  border-radius: 10px !important;
+  background: #fff !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .10), 0 2px 6px rgba(0, 0, 0, .05) !important;
+  font-size: 13px !important;
+  line-height: 20px !important;
+  color: #333 !important;
+  transform: translateX(-50%) !important;
+  animation: bn-notice-rise .28s cubic-bezier(.22, .61, .36, 1) both !important;
+  z-index: 1000 !important;
+}
+@keyframes bn-notice-rise {
+  from { opacity: 0; transform: translateX(-50%) translateY(10px); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+.reload-notice > div {
+  flex: 0 0 auto !important;
+  display: flex !important;
+  align-items: center !important;
+  line-height: 20px !important;
+  color: #333 !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  letter-spacing: .2px !important;
+  white-space: nowrap !important;
+}
+/* tinted badge: the market's text button carries no icon of its own */
+.reload-notice > div::before {
+  content: '' !important;
+  flex: 0 0 auto !important;
+  width: 20px !important;
+  height: 20px !important;
+  margin-right: 10px !important;
+  border-radius: 50% !important;
+  background: #fdecec url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ec4141' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 5.7'/%3E%3Cpath d='M20 4v7h-7'/%3E%3C/svg%3E") center / 12px 12px no-repeat !important;
+}
+.reload-notice > button {
+  flex: 0 0 auto !important;
+  margin: 0 !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 14px !important;
+  border: 0 !important;
+  border-radius: 15px !important;
+  background: #ec4141 !important;
+  color: #fff !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  line-height: 30px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  box-shadow: 0 1px 3px rgba(236, 65, 65, .28) !important;
+  transition: background-color .16s ease, transform .12s ease, box-shadow .16s ease !important;
+}
+.reload-notice > button:hover {
+  background: #f25454 !important;
+  transform: none !important;
+  box-shadow: 0 2px 6px rgba(236, 65, 65, .32) !important;
+}
+.reload-notice > button:active { transform: scale(.97) !important; }
+.reload-notice > button svg {
+  width: 13px !important;
+  height: 13px !important;
+  margin: 0 !important;
+  fill: currentColor !important;
+}
+
+/* ---- market loading / error ---------------------------------------------
+   Both states used to sit 20px below the tab row: a 36px black spinner, 16px
+   text and flat buttons. Centre them in the page and use the client's type
+   scale (13px secondary, 15px title) with red only on the icon. */
+.better-ncm-manager .plugin-market-container.loading {
+  display: flex !important;
+  flex-direction: column !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: calc(100vh - 250px) !important;
+  padding: 0 !important;
+  text-align: center !important;
+  animation: bn-market-fade .18s ease both !important;
+}
+@keyframes bn-market-fade { from { opacity: 0; } to { opacity: 1; } }
+.better-ncm-manager .plugin-market-container.loading > svg {
+  width: 26px !important;
+  height: 26px !important;
+  margin: 0 0 16px !important;
+  fill: #ec4141 !important;
+  opacity: .92 !important;
+}
+.better-ncm-manager .plugin-market-container.loading > div:not(.loading-actions):not(.error-actions) {
+  margin: 0 !important;
+  font-size: 13px !important;
+  line-height: 20px !important;
+  color: #999 !important;
+  letter-spacing: .2px !important;
+}
+.better-ncm-manager .plugin-market-container.loading.error > div:nth-child(2) {
+  margin-bottom: 6px !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  color: #333 !important;
+}
+.better-ncm-manager .plugin-market-container.loading .loading-actions,
+.better-ncm-manager .plugin-market-container.loading .error-actions {
+  margin-top: 20px !important;
+  display: flex !important;
+  flex-direction: row !important;
+  gap: 10px !important;
+  font-size: 13px !important;
+}
+.better-ncm-manager .plugin-market-container.loading .loading-actions > button,
+.better-ncm-manager .plugin-market-container.loading .error-actions > button {
+  height: 30px !important;
+  padding: 0 18px !important;
+  border: 0 !important;
+  border-radius: 15px !important;
+  background: #f2f2f2 !important;
+  color: #333 !important;
+  font-size: 13px !important;
+  line-height: 30px !important;
+  cursor: pointer !important;
+  transition: background-color .16s ease !important;
+}
+.better-ncm-manager .plugin-market-container.loading .loading-actions > button:hover,
+.better-ncm-manager .plugin-market-container.loading .error-actions > button:hover {
+  background: #e9e9e9 !important;
+}
+.better-ncm-manager .plugin-market-container.loading.error .error-actions > button:first-child {
+  background: #ec4141 !important;
+  color: #fff !important;
+  box-shadow: 0 1px 3px rgba(236, 65, 65, .28) !important;
+}
+.better-ncm-manager .plugin-market-container.loading.error .error-actions > button:first-child:hover {
+  background: #f25454 !important;
 }
 `;
 
@@ -1670,4 +1815,5 @@
   diag('boot');
   setTimeout(function () { diag('t+1200'); }, 1200);
   setTimeout(function () { diag('t+4000'); }, 4000);
+
 })();
