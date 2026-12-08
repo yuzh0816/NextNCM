@@ -896,9 +896,10 @@
    The market pins a 50px #444 slab to the bottom-right edge of the window: it
    starts inside the sidebar, runs the full content width and sets an 18px label
    that belongs to no scale in the client. Replace it with the client's own toast
-   language: one compact white card over the content, a tinted round badge and a
-   red pill action. The selectors are unscoped on purpose - .reload-notice does
-   not exist anywhere else in the client. */
+   language: one compact white card over the content and a red pill action. The
+   only icon is the one the market already draws inside that button - a second
+   refresh glyph on the left would just repeat it. The selectors are unscoped on
+   purpose: .reload-notice does not exist anywhere else in the client. */
 .reload-notice {
   position: fixed !important;
   left: 50% !important;
@@ -910,9 +911,9 @@
   box-sizing: border-box !important;
   display: flex !important;
   align-items: center !important;
-  gap: 16px !important;
+  gap: 18px !important;
   margin: 0 !important;
-  padding: 0 8px 0 16px !important;
+  padding: 0 8px 0 18px !important;
   border: 1px solid rgba(0, 0, 0, .045) !important;
   border-radius: 10px !important;
   background: #fff !important;
@@ -938,16 +939,6 @@
   font-weight: 400 !important;
   letter-spacing: .2px !important;
   white-space: nowrap !important;
-}
-/* tinted badge: the market's text button carries no icon of its own */
-.reload-notice > div::before {
-  content: '' !important;
-  flex: 0 0 auto !important;
-  width: 20px !important;
-  height: 20px !important;
-  margin-right: 10px !important;
-  border-radius: 50% !important;
-  background: #fdecec url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ec4141' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 5.7'/%3E%3Cpath d='M20 4v7h-7'/%3E%3C/svg%3E") center / 12px 12px no-repeat !important;
 }
 .reload-notice > button {
   flex: 0 0 auto !important;
