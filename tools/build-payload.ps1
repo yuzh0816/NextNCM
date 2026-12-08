@@ -244,7 +244,7 @@ try {
     try {
         $ErrorActionPreference = 'Continue'
         $esbuildOutput = & $esbuild (Join-Path $framework 'src\index.ts') --minify --bundle --sourcemap `
-            --target=chrome91 "--outfile=$payload\src\framework.js" 2>&1
+            --loader:.png=dataurl --target=chrome91 "--outfile=$payload\src\framework.js" 2>&1
         $esbuildExit = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $savedPreference

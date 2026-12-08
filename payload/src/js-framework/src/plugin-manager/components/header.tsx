@@ -1,4 +1,5 @@
 import BetterNCM from "../../betterncm-api";
+import nextNCMLogo from "../../assets/nextncm-logo.png";
 import { disableSafeMode, isSafeMode, loadedPlugins } from "../../loader";
 import { Button } from "./button";
 
@@ -15,6 +16,7 @@ export const HeaderComponent: React.FC<{
 
 	return (
 		<section className="bncm-mgr-header">
+			<img className="bncm-mgr-logo" src={nextNCMLogo} alt="NextNCM" />
 			<div>
 				<h1>
 					NextNCM{" "}

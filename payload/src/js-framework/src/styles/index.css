@@ -103,6 +103,12 @@ body.mq-playing section.better-ncm-manager.ncmm-show {
     margin-bottom: 0;
 }
 
+.bncm-mgr-header>img {
+    height: 64px;
+    width: 64px;
+    flex: 0 0 auto;
+}
+
 .bncm-mgr-header>*:nth-child(2) {
     flex: 1;
     display: flex;

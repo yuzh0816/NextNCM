@@ -48,7 +48,7 @@
 
 - 通过 `src/NextNCMConfig.h` 统一原生 payload 与 PowerShell 工具的根目录选择；没有在运行中的旧 DLL 上打补丁。
 - 插件解压和运行时目录清理增加异常/错误码边界，避免 CEF 进程并发删除时触发 `std::terminate`；锁文件用非抛出方式清理。
-- 禁用旧 `app.auto_update` 的自动下载与替换；插件管理器头部移除自更新、远程下载和重启任务，只保留本地插件操作。
+- 禁用旧 `app.auto_update` 的自动下载与替换；插件管理器头部移除自更新、远程下载和重启任务，只保留本地插件操作。原远程 logo 改为由 esbuild 以内联 data URL 打包的本地 PNG，管理器不再依赖该图片服务器。该图来自上游发布资源 <https://ganbei-hot-update-1258625969.file.myqcloud.com/betterncm-data/bncm.png>（324×324），源文件保存在 `payload/src/js-framework/src/assets/nextncm-logo.png`。
 - 修正 MSVC 14.44 下的宽字符串初始化与含中文源文件的编码声明；移除 Debug 配置里会 `taskkill` 客户端并复制 DLL 到固定安装目录的上游 PostBuildEvent。
 - 兼容插件移除了开发期临时诊断写入；运行时品牌和 `.better-ncm-manager` 样式留在源码中。
 
