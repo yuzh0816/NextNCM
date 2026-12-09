@@ -18,7 +18,9 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $repo 'build\launcher-test\nextncm-launcherw.exe'
 $bootstrap = Join-Path $repo 'build\test-payload\BnBootstrap.dll'
-$icon = Join-Path $repo 'build\launcher-test\ncm.ico'
+$iconSource = Join-Path $repo 'src\launcher\ncm.ico'
+$iconDir = Join-Path $env:LOCALAPPDATA 'NextNCM'
+$icon = Join-Path $iconDir 'nextncm.ico'
 $vbsSource = Join-Path $repo 'tools\nextncm-launch.vbs'
 $vbs = Join-Path $repo 'build\launcher-test\NextNCM.vbs'
 $wscript = Join-Path $env:WINDIR 'System32\wscript.exe'
@@ -34,15 +36,12 @@ if (-not (Test-Path $vbsSource)) {
 }
 Copy-Item -LiteralPath $vbsSource -Destination $vbs -Force
 
-# Grab the client icon when it is not there yet (best effort: the MSIX package
-# directory is readable, so the icon of cloudmusic.exe can be extracted).
-#
-# Note: ExtractAssociatedIcon only ever produces a single 32x32 frame, and an
-# Explorer view at 48/256 px upscales that into a blurry icon. scripts/make-icon.py
-# builds a proper 16..256 .ico from the package's 1240 px logo instead, and the
-# launcher exe embeds it (src/launcher/launcher.rc), so the shortcut normally just
-# points at the exe and never needs a loose .ico at all.
-if (-not (Test-Path $icon)) {
+# The shortcut icon must live outside the repo. Explorer's icon extractor can
+# fail to read .ico files under the sandboxed build tree, which leaves a blank
+# page icon on the desktop; a copy under %LOCALAPPDATA%\NextNCM renders fine.
+# scripts/make-icon.py builds the tracked 16..256 source ico; the launcher exe
+# embeds the same image.
+if (-not (Test-Path $iconSource)) {
     $generator = Join-Path $repo 'scripts\make-icon.py'
     $python = (Get-Command python -ErrorAction SilentlyContinue)
     if ((Test-Path $generator) -and $python) {
@@ -53,6 +52,11 @@ if (-not (Test-Path $icon)) {
         }
     }
 }
+if (-not (Test-Path $iconSource)) {
+    throw "找不到 $iconSource"
+}
+New-Item -ItemType Directory -Force -Path $iconDir | Out-Null
+Copy-Item -LiteralPath $iconSource -Destination $icon -Force
 
 $desktop = [Environment]::GetFolderPath('Desktop')
 $lnk = Join-Path $desktop "$Name.lnk"
@@ -64,7 +68,7 @@ $shortcut.Arguments = '"' + $vbs + '"'
 $shortcut.WorkingDirectory = $repo
 # Prefer the generated .ico (16..256 frames); the exe carries the same icon, so
 # either way Explorer has real pixels for a 48 px desktop and a 256 px view.
-$shortcut.IconLocation = if (Test-Path $icon) { "$icon,0" } else { "$exe,0" }
+$shortcut.IconLocation = "$icon,0"
 $shortcut.Description = '启动网易云音乐并注入 NextNCM'
 $shortcut.WindowStyle = 1
 $shortcut.Save()

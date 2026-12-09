@@ -98,7 +98,7 @@ nextncm-launcher --renderers                 # 注入渲染进程；需 BnCompat
 .\tools\install-shortcut.ps1
 ```
 
-新建的快捷方式名为 `网易云音乐 (NextNCM)`；它引用当前测试好的启动器及 payload 目录，不是未经迁移就直接改指到构建输出目录。快捷方式通过系统 `wscript.exe` 运行 `build\launcher-test\NextNCM.vbs`，再由脚本用 `WshShell.Exec`（`CreateProcess`）启动窗口版启动器，因此不会因为每次重新编译、启动器哈希变化而反复触发 SmartScreen；SmartScreen 本身保持开启。
+新建的快捷方式名为 `网易云音乐 (NextNCM)`；它引用当前测试好的启动器及 payload 目录，不是未经迁移就直接改指到构建输出目录。快捷方式通过系统 `wscript.exe` 运行 `build\launcher-test\NextNCM.vbs`，再由脚本用 `WshShell.Exec`（`CreateProcess`）启动窗口版启动器，因此不会因为每次重新编译、启动器哈希变化而反复触发 SmartScreen；SmartScreen 本身保持开启。快捷方式图标会复制到 `%LOCALAPPDATA%\NextNCM\nextncm.ico`，避免 Explorer 无法从受沙箱 ACL 影响的 `build` 目录读取图标而显示空白页。
 
 ## 本次源码修改涉及的行为
 
