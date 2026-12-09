@@ -27,7 +27,7 @@ export const StartupWarning: React.FC<{
 
 	return (
 		<div className="startup-warning">
-			<main className="startup-warning-main">
+			<div className="startup-warning-main">
 				<section className="startup-warning-hero">
 					<div className="startup-warning-hero-copy">
 						<h1>
@@ -138,7 +138,7 @@ export const StartupWarning: React.FC<{
 						</p>
 					</div>
 				</section>
-			</main>
+			</div>
 		</div>
 	);
 };
