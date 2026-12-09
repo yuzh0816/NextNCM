@@ -82,8 +82,8 @@ nextncm-launcher --renderers                 # 注入渲染进程；需 BnCompat
 - 浏览器进程和渲染进程均加载 `BnBootstrap.dll` 与 `BetterNCMII.dll`，没有启动崩溃；两个 stderr 捕获文件均为 0 字节。
 - payload 实际使用 MSIX 重定向根目录 `...\LocalCache\Local\NextNCM`，解压出 BnCompat、PluginMarket、AMLL Lyrics、AMLL WS Connector 和 InfLink-rs，启动后没有遗留 `PLUGIN_EXTRACTING_LOCK.lock`。
 - 管理器标题为 **NextNCM**，插件市场与已安装插件列表可交互；页面没有自动更新入口。兼容层报告 `autoUpdateBlocked=true`、`nativeHardened=true`。头部 logo 作为本地 PNG 资源打进框架，不请求远程图片；标题栏 logo 左缘与下方插件列表左缘对齐，右侧工具与内容列右缘对齐。侧栏把内置市场显示为“插件市场”，并隐藏内部兼容层 `BnCompat`，不再把 NextNCM 显示成普通插件。首次启动欢迎页使用透明底，不附加顶部导航；内容按屏幕宽度收缩并在可视区域内水平、垂直居中，窄屏自动切成单列。
-- 候选哈希：`BetterNCMII.dll` `B756E03AE494D9CC4867B2280B20A4C2F7EF7BF9556411ABAE971FF47D24A0F1`，`BnBootstrap.dll` `29B775102F75D36D59D6B5CF9AAC17FE73FC41D51F679D3175A716B82DEC74AE`。
-- 旧数据根在迁移前分别完整归档到 `build\data-backups\`；两边 BnCompat 包哈希为 `9F1BDC058DB6625F3F2AC3CAAC3517C2CA8FBD63BFEC08BE160EB3322DC98E05`。
+- 候选哈希：`BetterNCMII.dll` `D3867841EDB7B2060CE3E3E1F7F948C6F27A235E073B5CEC661CE794FBC66081`，`BnBootstrap.dll` `29B775102F75D36D59D6B5CF9AAC17FE73FC41D51F679D3175A716B82DEC74AE`。
+- 旧数据根在迁移前分别完整归档到 `build\data-backups\`；两边 BnCompat 包哈希为 `B1B67012AEDF73DD06C79A9CD4F6C699DCCA8FC36596264DB0749ECC698D6509`。
 
 安装仓库提供的兼容插件和可选诊断插件：
 

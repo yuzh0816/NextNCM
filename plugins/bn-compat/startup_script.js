@@ -91,7 +91,7 @@
 .better-ncm-manager .bncm-mgr-header {
   align-items: center !important;
   padding: 18px 32px 14px 0 !important;
-  margin-left: -7px !important;
+  margin-left: 0 !important;
   gap: 0 !important;
 }
 .better-ncm-manager .bncm-mgr-header > img {
