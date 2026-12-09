@@ -90,15 +90,18 @@
 /* ---- header: avatar + name on the left, actions as ghost buttons ---------- */
 .better-ncm-manager .bncm-mgr-header {
   align-items: center !important;
-  padding: 18px 0 14px !important;
+  padding: 18px 32px 14px !important;
   gap: 0 !important;
 }
 .better-ncm-manager .bncm-mgr-header > img {
   width: 48px !important;
   height: 48px !important;
   border-radius: 12px !important;
-  margin-right: 14px !important;
+  margin-right: 0 !important;
   box-shadow: 0 1px 2px rgba(0, 0, 0, .06) !important;
+}
+.better-ncm-manager .bncm-mgr-header > div:nth-child(2) {
+  padding-left: 16px !important;
 }
 .better-ncm-manager .bncm-mgr-header h1 {
   font-size: 19px !important;
