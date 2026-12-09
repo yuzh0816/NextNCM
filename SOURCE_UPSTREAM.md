@@ -50,6 +50,7 @@
 - 插件解压和运行时目录清理增加异常/错误码边界，避免 CEF 进程并发删除时触发 `std::terminate`；锁文件用非抛出方式清理。
 - 禁用旧 `app.auto_update` 的自动下载与替换；插件管理器头部移除自更新、远程下载和重启任务，只保留本地插件操作。原远程 logo 改为由 esbuild 以内联 data URL 打包的本地 PNG，管理器不再依赖该图片服务器。该图来自上游发布资源 <https://ganbei-hot-update-1258625969.file.myqcloud.com/betterncm-data/bncm.png>（324×324），源文件保存在 `payload/src/js-framework/src/assets/nextncm-logo.png`。
 - 插件管理器的侧栏展示层把内置 `PluginMarket` 统一显示为“插件市场”，并按 slug 过滤内部 `BnCompat` 兼容层，使它不再作为名为 NextNCM 的普通插件出现在用户列表中；插件清单本身仍保留 `PluginMarket` 名称和原有 slug，避免影响市场插件逻辑。
+- 首次启动欢迎页改为透明底 onboarding：不渲染独立顶部导航，只保留主标题、两张功能卡片和收费提醒；按 `Esc` 或“开始使用”关闭。欢迎页展示期间管理器标题栏隐藏，插件内容保持挂载但不可见，关闭后直接恢复，避免重新挂载导致市场内容空白。
 - 修正 MSVC 14.44 下的宽字符串初始化与含中文源文件的编码声明；移除 Debug 配置里会 `taskkill` 客户端并复制 DLL 到固定安装目录的上游 PostBuildEvent。
 - 兼容插件移除了开发期临时诊断写入；运行时品牌和 `.better-ncm-manager` 样式留在源码中。
 

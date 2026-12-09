@@ -168,30 +168,34 @@ const PluginManager: React.FC = () => {
 	return (
 		<div className="bncm-mgr">
 			<div>
-				<HeaderComponent
-					onRequestOpenStartupWarnings={() => {
-						setShowStartupWarnings(!showStartupWarnings);
-					}}
-				/>
-				{safeMode ? (
-					<SafeModeInfo />
-				) : showStartupWarnings ? (
-					<StartupWarning
-						onRequestClose={() => {
-							localStorage.setItem(OPENED_WARNINGS, "true");
-							setShowStartupWarnings(false);
-							document.querySelector('.bncm-btn-twinkling')?.classList.remove("bncm-btn-twinkling");
+				{!showStartupWarnings && (
+					<HeaderComponent
+						onRequestOpenStartupWarnings={() => {
+							setShowStartupWarnings(!showStartupWarnings);
 						}}
 					/>
+				)}
+				{safeMode ? (
+					<SafeModeInfo />
 				) : (
-					<section
-						style={{
-							display: "flex",
-							flexDirection: "row",
-							flex: "1",
-							marginBottom: "0",
-						}}
-					>
+					<>
+						{showStartupWarnings && (
+							<StartupWarning
+								onRequestClose={() => {
+									localStorage.setItem(OPENED_WARNINGS, "true");
+									setShowStartupWarnings(false);
+									document.querySelector('.bncm-btn-twinkling')?.classList.remove("bncm-btn-twinkling");
+								}}
+							/>
+						)}
+						<section
+							style={{
+								display: showStartupWarnings ? "none" : "flex",
+								flexDirection: "row",
+								flex: "1",
+								marginBottom: "0",
+							}}
+						>
 						<div
 							className="v-scroll loaded-plugins-list"
 							style={{
@@ -292,6 +296,7 @@ const PluginManager: React.FC = () => {
 							</div>
 						</div>
 					</section>
+					</>
 				)}
 			</div>
 		</div>

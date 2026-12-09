@@ -1,48 +1,144 @@
 /**
  * @fileoverview
- * 首次启动会弹出的免责和警告窗口
+ * 首次启动时展示的欢迎页。
  *
  * 无良公众号和倒卖狗去死吧
  */
 
 import BetterNCM from "../../betterncm-api";
+import nextNCMLogo from "../../assets/nextncm-logo.png";
+
+const GITHUB_URL = "https://github.com/yuzh0816/NextNCM";
 
 export const StartupWarning: React.FC<{
 	onRequestClose: Function;
 }> = (props) => {
+	const openGithub = () => BetterNCM.ncm.openUrl(GITHUB_URL);
+
+	React.useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === "Escape") {
+				props.onRequestClose();
+			}
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [props.onRequestClose]);
+
 	return (
 		<div className="startup-warning">
-			<h1>欢迎使用 NextNCM！</h1>
-			<p>
-				NextNCM 是基于 BetterNCM 的 PC 版网易云音乐扩展工具，
-				可以提供非常丰富的自定义功能扩展增强能力。
-			</p>
-			<p>
-				考虑到工具性质，NextNCM 将<b>永远是完全开源免费的自由软件</b>
-				，所以如果你是从任何地方发现有任何人在售卖本工具，请立刻要求退款并举报商家！
-				作为一群爱好者，我们不会也没办法为你因为从其它途径购买本工具造成的损失负责！
-			</p>
-			<p>
-				如果你也希望为 NextNCM 贡献代码，欢迎前来 Github 开源仓库：
-				<a
-					className="itm"
-					// rome-ignore lint/a11y/useValidAnchor: <explanation>
-					onClick={() =>
-						BetterNCM.ncm.openUrl("https://github.com/yuzh0816/NextNCM")
-					}
-					style={{
-						width: "32px",
-						height: "32px",
-					}}
-				>
-					https://github.com/yuzh0816/NextNCM
-				</a>
-			</p>
-			<p>
-				通过点击右上角的网易云图标（在设置图标的右侧）可以打开插件管理器，
-				然后通过插件管理器配套的插件商店，就可以安装你喜欢的插件来扩展网易云的功能和外观哦！
-			</p>
-			<button onClick={() => props.onRequestClose()}>开始使用 NextNCM</button>
+			<main className="startup-warning-main">
+				<section className="startup-warning-hero">
+					<div className="startup-warning-hero-copy">
+						<h1>
+							欢迎使用 <span>NextNCM</span>
+						</h1>
+						<p className="startup-warning-lead">
+							把插件、歌词和播放体验放到一起。安装你需要的功能，
+							让网易云更顺手。
+						</p>
+						<div className="startup-warning-cta">
+							<button
+								type="button"
+								className="startup-warning-primary"
+								onClick={() => props.onRequestClose()}
+							>
+								开始使用
+								<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+									<path
+										fill="none"
+										stroke="currentColor"
+										strokeWidth="1.8"
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										d="M5 12h14M13 6l6 6-6 6"
+									/>
+								</svg>
+							</button>
+							<button
+								type="button"
+								className="startup-warning-secondary"
+								onClick={openGithub}
+							>
+								<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+									<path
+										fill="currentColor"
+										d="M12,2A10,10 0 0,0 2,12C2,16.42 4.87,20.17 8.84,21.5C9.34,21.58 9.5,21.27 9.5,21C9.5,20.77 9.5,20.14 9.5,19.31C6.73,19.91 6.14,17.97 6.14,17.97C5.68,16.81 5.03,16.5 5.03,16.5C4.12,15.88 5.1,15.9 5.1,15.9C6.1,15.97 6.63,16.93 6.63,16.93C7.5,18.45 8.97,18 9.54,17.76C9.63,17.11 9.89,16.67 10.17,16.42C7.95,16.17 5.62,15.31 5.62,11.5C5.62,10.39 6,9.5 6.65,8.79C6.55,8.54 6.2,7.5 6.75,6.15C6.75,6.15 7.59,5.88 9.5,7.17C10.29,6.95 11.15,6.84 12,6.84C12.85,6.84 13.71,6.95 14.5,7.17C16.41,5.88 17.25,6.15 17.25,6.15C17.8,7.5 17.45,8.54 17.35,8.79C18,9.5 18.38,10.39 18.38,11.5C18.38,15.32 16.04,16.16 13.81,16.41C14.17,16.72 14.5,17.33 14.5,18.26C14.5,19.6 14.5,20.68 14.5,21C14.5,21.27 14.66,21.59 15.17,21.5C19.14,20.16 22,16.42 22,12A10,10 0 0,0 12,2Z"
+									/>
+								</svg>
+								查看项目
+							</button>
+						</div>
+					</div>
+
+					<div className="startup-warning-art" aria-hidden="true">
+						<img src={nextNCMLogo} alt="" />
+						<span className="startup-warning-art-chip startup-warning-art-chip-market">
+							插件市场
+						</span>
+						<span className="startup-warning-art-chip startup-warning-art-chip-lyrics">
+							逐字歌词
+						</span>
+					</div>
+				</section>
+
+				<section className="startup-warning-features">
+					<article className="startup-warning-feature">
+						<span className="startup-warning-feature-icon">
+							<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+								<path
+									fill="none"
+									stroke="currentColor"
+									strokeWidth="1.7"
+									strokeLinecap="round"
+									strokeLinejoin="round"
+									d="M4 9h16M5 9v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M4 9l1.5-4h13L20 9M9 13h6"
+								/>
+							</svg>
+						</span>
+						<h2>插件市场</h2>
+						<p>浏览社区插件，按需安装，随时更新。</p>
+					</article>
+					<article className="startup-warning-feature">
+						<span className="startup-warning-feature-icon">
+							<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+								<path
+									fill="none"
+									stroke="currentColor"
+									strokeWidth="1.7"
+									strokeLinecap="round"
+									strokeLinejoin="round"
+									d="M9 18V5l10-2v13M9 9l10-2M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3ZM19 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3Z"
+								/>
+							</svg>
+						</span>
+						<h2>歌词与播放</h2>
+						<p>AMLL 逐字歌词与播放状态联动，沉浸听歌。</p>
+					</article>
+				</section>
+
+				<section className="startup-warning-note">
+					<span className="startup-warning-note-icon">
+						<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+							<path
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.7"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								d="M12 3l7 3v5c0 4.4-2.9 8.4-7 10-4.1-1.6-7-5.6-7-10V6l7-3Z"
+							/>
+						</svg>
+					</span>
+					<div>
+						<strong>NextNCM 不会收费</strong>
+						<p>
+							如果你在第三方购买了本工具，请立即要求退款并向平台举报。
+							开发者无法为这类交易负责。
+						</p>
+					</div>
+				</section>
+			</main>
 		</div>
 	);
 };
