@@ -90,7 +90,7 @@
 /* ---- header: avatar + name on the left, actions as ghost buttons ---------- */
 .better-ncm-manager .bncm-mgr-header {
   align-items: center !important;
-  padding: 18px 32px 14px 0 !important;
+  padding: 18px 32px 14px 8px !important;
   margin-left: 0 !important;
   gap: 0 !important;
 }
@@ -149,25 +149,6 @@
 }
 .better-ncm-manager .bncm-mgr-btns .button-item:active {
   background: #ececec !important;
-}
-/* the last one is a state, not an action: a grey label with a status dot */
-.better-ncm-manager .bncm-mgr-btns .button-item:last-child {
-  display: inline-flex !important;
-  align-items: center !important;
-  background: transparent !important;
-  color: #aaa !important;
-  cursor: default !important;
-  pointer-events: none !important;
-  padding-left: 14px !important;
-}
-.better-ncm-manager .bncm-mgr-btns .button-item:last-child::before {
-  content: "" !important;
-  width: 5px !important;
-  height: 5px !important;
-  border-radius: 50% !important;
-  background: #3ecf6e !important;
-  margin-right: 6px !important;
-  flex: 0 0 auto !important;
 }
 /* the two round tools on the far right */
 .better-ncm-manager .m-tool {

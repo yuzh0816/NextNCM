@@ -51,24 +51,13 @@ export const HeaderComponent: React.FC<{
 
 					{
 						globalRequireRestart ? (
-							<>
-								<Button
-									onClick={async () => {
-										BetterNCM.reload();
-									}}
-								>
-									重载网易云
-								</Button>
-
-								<Button
-									onClick={async () => {
-										await disableSafeMode();
-										betterncm_native.app.restart();
-									}}
-								>
-									重启并重载插件
-								</Button>
-							</>
+							<Button
+								onClick={async () => {
+									BetterNCM.reload();
+								}}
+							>
+								重载网易云
+							</Button>
 						) : (
 							<Button
 								onClick={async () => {
