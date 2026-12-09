@@ -61,6 +61,7 @@
 #endif
 #include <windows.h>
 #include <tlhelp32.h>
+#include <psapi.h>
 #include <objbase.h>
 #include <shobjidl.h>
 
@@ -234,19 +235,50 @@ fs::path find_ncm() {
 std::vector<DWORD> find_pids(const wchar_t *exe_name) {
   std::vector<DWORD> pids;
   HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  if (snap == INVALID_HANDLE_VALUE) {
+  if (snap != INVALID_HANDLE_VALUE) {
+    PROCESSENTRY32W pe;
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) {
+      do {
+        if (_wcsicmp(pe.szExeFile, exe_name) == 0) {
+          pids.push_back(pe.th32ProcessID);
+        }
+      } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+  }
+  if (!pids.empty()) {
     return pids;
   }
-  PROCESSENTRY32W pe;
-  pe.dwSize = sizeof(pe);
-  if (Process32FirstW(snap, &pe)) {
-    do {
-      if (_wcsicmp(pe.szExeFile, exe_name) == 0) {
-        pids.push_back(pe.th32ProcessID);
-      }
-    } while (Process32NextW(snap, &pe));
+
+  // Some hardened Windows configurations return an empty process snapshot to
+  // Toolhelp while EnumProcesses still works. Keep the launcher usable there.
+  std::vector<DWORD> ids(4096);
+  DWORD needed = 0;
+  if (!EnumProcesses(ids.data(), static_cast<DWORD>(ids.size() * sizeof(DWORD)),
+                     &needed)) {
+    return pids;
   }
-  CloseHandle(snap);
+  const size_t count = needed / sizeof(DWORD);
+  for (size_t i = 0; i < count && i < ids.size(); ++i) {
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, ids[i]);
+    if (!process) {
+      continue;
+    }
+    wchar_t path[32768];
+    DWORD length = 32768;
+    if (QueryFullProcessImageNameW(process, 0, path, &length)) {
+      std::wstring name(path, length);
+      const size_t slash = name.find_last_of(L"\\/");
+      if (slash != std::wstring::npos) {
+        name.erase(0, slash + 1);
+      }
+      if (_wcsicmp(name.c_str(), exe_name) == 0) {
+        pids.push_back(ids[i]);
+      }
+    }
+    CloseHandle(process);
+  }
   return pids;
 }
 

@@ -15,7 +15,14 @@ foreach ($file in $source,$resource,$icon) {
 }
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $vsRoot = & $vswhere -latest -products '*' -requires 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' -property installationPath
-if ($LASTEXITCODE -ne 0 -or ! $vsRoot) { throw 'Visual Studio 2022 with the x64 C++ toolset is required' }
+if ($LASTEXITCODE -ne 0 -or ! $vsRoot) {
+    $fallback = Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022\Community'
+    if (Test-Path (Join-Path $fallback 'VC\Auxiliary\Build\vcvars64.bat')) {
+        Write-Warning "vswhere did not report Visual Studio; using $fallback"
+        $vsRoot = $fallback
+    }
+}
+if (! $vsRoot) { throw 'Visual Studio 2022 with the x64 C++ toolset is required' }
 $vsRoot = $vsRoot | Select-Object -First 1
 $script = Join-Path $out 'launcher-build.cmd'
 $flags = '/nologo /std:c++17 /EHsc /O2 /W3 /DUNICODE /D_UNICODE /utf-8'

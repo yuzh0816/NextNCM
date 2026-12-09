@@ -81,8 +81,8 @@ nextncm-launcher --renderers                 # 注入渲染进程；需 BnCompat
 
 - 浏览器进程和渲染进程均加载 `BnBootstrap.dll` 与 `BetterNCMII.dll`，没有启动崩溃；两个 stderr 捕获文件均为 0 字节。
 - payload 实际使用 MSIX 重定向根目录 `...\LocalCache\Local\NextNCM`，解压出 BnCompat、PluginMarket、AMLL Lyrics、AMLL WS Connector 和 InfLink-rs，启动后没有遗留 `PLUGIN_EXTRACTING_LOCK.lock`。
-- 管理器标题为 **NextNCM**，插件市场与已安装插件列表可交互；页面没有自动更新入口。兼容层报告 `autoUpdateBlocked=true`、`nativeHardened=true`。头部 logo 作为本地 PNG 资源打进框架，不请求远程图片；标题栏 logo 左侧保留 8px 间距，与下方插件列表左缘视觉对齐，右侧工具与内容列右缘对齐。标题栏不再显示“重启并重载插件”状态点。侧栏把内置市场显示为“插件市场”，并隐藏内部兼容层 `BnCompat`，不再把 NextNCM 显示成普通插件。首次启动欢迎页使用透明底，不附加顶部导航；内容按屏幕宽度收缩并在可视区域内水平、垂直居中，窄屏自动切成单列。
-- 候选哈希：`BetterNCMII.dll` `422B2FE0152EB1716E05284D46CE5BE51296B973BA8CE387BE28A7F6745D071D`，`BnBootstrap.dll` `29B775102F75D36D59D6B5CF9AAC17FE73FC41D51F679D3175A716B82DEC74AE`。
+- 管理器标题为 **NextNCM**，插件市场与已安装插件列表可交互；页面没有自动更新入口。兼容层报告 `autoUpdateBlocked=true`、`nativeHardened=true`。头部与欢迎页使用原创 NextNCM 标识：深色圆角底、珊瑚到紫青渐变的 N 字和右上角星芒，不再沿用网易云 / BetterNCM 的音符图形；标识作为本地 PNG 资源打进框架，不请求远程图片。标题栏 logo 左侧保留 8px 间距，与下方插件列表左缘视觉对齐，右侧工具与内容列右缘对齐。标题栏不再显示“重启并重载插件”状态点。侧栏把内置市场显示为“插件市场”，并隐藏内部兼容层 `BnCompat`，不再把 NextNCM 显示成普通插件。首次启动欢迎页使用透明底，不附加顶部导航；内容按屏幕宽度收缩并在可视区域内水平、垂直居中，窄屏自动切成单列。
+- 候选哈希：`BetterNCMII.dll` `5D80C9BEFB4392D31E10C39F2C9D98A894F82A3227E89C39F5D2874B046FF209`，`BnBootstrap.dll` `29B775102F75D36D59D6B5CF9AAC17FE73FC41D51F679D3175A716B82DEC74AE`。
 - 旧数据根在迁移前分别完整归档到 `build\data-backups\`；两边 BnCompat 包哈希为 `E8797E5FF50D24B87374106DA8777DFE254E1C2C501AB827750EB722C36C6E84`。
 
 安装仓库提供的兼容插件和可选诊断插件：
@@ -107,7 +107,7 @@ nextncm-launcher --renderers                 # 注入渲染进程；需 BnCompat
 - 插件解压清理使用错误码迭代，避免其它 CEF 进程删除目录时因迭代器异常调用 `std::terminate`；其余解压阶段也有异常兜底。
 - 禁止旧版 `app.auto_update` 的自动下载/替换安装。显式插件安装是另外的 API。
 - bootstrap、安装工具和兼容插件使用同一目录选择规则，不再硬编码 `C:\betterncm` 作为日志根目录。
-- 启动器保持 AUMID 激活、CEF 导入表挂钩和禁止在 DLL 加载锁里加载 payload 的既有方案。
+- 启动器保持 AUMID 激活、CEF 导入表挂钩和禁止在 DLL 加载锁里加载 payload 的既有方案；当 Toolhelp 返回空快照时回退到 `EnumProcesses` + `QueryFullProcessImageName`，避免加固环境把已启动的客户端误判为未运行。
 
 ## 故意保留的兼容名称
 
