@@ -1,6 +1,6 @@
-{
+﻿{
     "manifest_version": 1,
-    "name": "NextNCM",
+    "name": "NextNCM 兼容层",
     "slug": "BnCompat",
     "version": "2.0.0",
     "author": "nextncm",

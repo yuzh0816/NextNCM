@@ -105,6 +105,19 @@ export async function initPluginManager() {
 
 export let onPluginLoaded = (_: typeof loadedPlugins) => { };
 
+const pluginDisplayName = (key: string) => {
+	const plugin = loadedPlugins[key];
+	if (key === "PluginMarket" || plugin?.manifest.name.startsWith("PluginMarket")) {
+		return "插件市场";
+	}
+	return plugin?.manifest.name || key;
+};
+
+const isUserPlugin = (key: string) => {
+	const plugin = loadedPlugins[key];
+	return key !== "BnCompat" && plugin?.manifest.slug !== "BnCompat";
+};
+
 const PluginManager: React.FC = () => {
 	const [selectedPlugin, setSelectedPlugin] = React.useState<NCMPlugin | null>(
 		loadedPlugins["PluginMarket"],
@@ -130,10 +143,10 @@ const PluginManager: React.FC = () => {
 			};
 			return getSortValue(key2) - getSortValue(key1);
 		}
-		setLoadedPlugins(Object.keys(loadedPlugins).sort(sortFunc));
+		setLoadedPlugins(Object.keys(loadedPlugins).filter(isUserPlugin).sort(sortFunc));
 		onPluginLoaded = (loadedPlugins) => {
 			console.log("插件加载完成！");
-			setLoadedPlugins(Object.keys(loadedPlugins).sort(sortFunc));
+			setLoadedPlugins(Object.keys(loadedPlugins).filter(isUserPlugin).sort(sortFunc));
 		};
 	}, []);
 
@@ -205,9 +218,9 @@ const PluginManager: React.FC = () => {
 													if (haveConfig) setSelectedPlugin(loadPlugin);
 												}}
 											>
-												<span className="plugin-list-name">
-													{loadPlugin.manifest.name}
-												</span>
+											<span className="plugin-list-name">
+												{pluginDisplayName(key)}
+											</span>
 												{/* rome-ignore lint/a11y/useKeyWithClickEvents: <explanation> */}
 												{
 													(!loadPlugin.pluginPath.includes("./plugins_dev") && loadPlugin.manifest.name !== "PluginMarket") &&
