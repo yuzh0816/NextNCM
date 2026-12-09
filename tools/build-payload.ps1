@@ -60,6 +60,19 @@ try {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (! (Test-Path $vswhere -PathType Leaf)) { throw "vswhere not found: $vswhere" }
     $vsRoot = & $vswhere -latest -products '*' -requires 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' -property installationPath
+    if (! $vsRoot) {
+        $vsCandidates = @(
+            (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022\Community'),
+            (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022\Professional'),
+            (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022\Enterprise'),
+            (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022\BuildTools')
+        )
+        $vsRoot = $vsCandidates | Where-Object {
+            (Test-Path (Join-Path $_ 'MSBuild\Current\Bin\amd64\MSBuild.exe') -PathType Leaf) -and
+            (Test-Path (Join-Path $_ 'VC\Tools\MSVC') -PathType Container)
+        } | Select-Object -First 1
+        if ($vsRoot) { Write-Warning "vswhere did not report Visual Studio; using $vsRoot" }
+    }
     if ($LASTEXITCODE -ne 0 -or ! $vsRoot) { throw 'Visual Studio 2022 with the x64 C++ toolset is required' }
     $vsRoot = $vsRoot | Select-Object -First 1
     $msbuild = Join-Path $vsRoot 'MSBuild\Current\Bin\amd64\MSBuild.exe'
