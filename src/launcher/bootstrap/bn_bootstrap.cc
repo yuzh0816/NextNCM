@@ -763,17 +763,24 @@ std::wstring plugin_lock_path() {
 // lock file at the start and deletes it at the end; when the file never shows
 // up the extraction was already done (or failed before writing it), so the call
 // gives up after a short grace period instead of waiting for the full timeout.
+//
+// Only the browser process ever extracts (App::App) and a child process is
+// spawned after the browser finished that work, so the lock practically never
+// appears here. The grace period only covers a child that starts while another
+// process is just beginning its extraction - file-system latency, not the
+// 1.5 s this used to burn on every renderer/GPU start-up.
 void wait_for_own_extraction(DWORD timeout_ms) {
   const std::wstring lock = plugin_lock_path();
   if (lock.empty()) {
     return;
   }
   const DWORD start = GetTickCount();
+  const DWORD grace_ms = 150;
   bool seen = false;
   while (GetTickCount() - start < timeout_ms) {
     if (GetFileAttributesW(lock.c_str()) != INVALID_FILE_ATTRIBUTES) {
       seen = true;
-    } else if (seen || GetTickCount() - start > 1500) {
+    } else if (seen || GetTickCount() - start > grace_ms) {
       return;
     }
     Sleep(15);
@@ -837,9 +844,11 @@ void load_payload_serialized() {
   // Sibling renderers and the GPU process serialise here: one process' plugin
   // extraction has to finish before the next one deletes entries underneath it.
   wait_for_own_extraction(20000);
-  // loadAll() keeps reading manifests after the lock file is gone, so do not let
-  // the next process start deleting immediately.
-  Sleep(300);
+  // loadAll() keeps reading manifests for a moment after the lock file is gone,
+  // so do not let the next process start deleting immediately. The payload only
+  // re-extracts when the packed plugins actually changed, which makes a short
+  // settle time enough - this used to be a fixed 300 ms on every child start.
+  Sleep(50);
   log_line("payload load serialized in %lu ms", GetTickCount() - started);
   if (mutex) {
     ReleaseMutex(mutex);
