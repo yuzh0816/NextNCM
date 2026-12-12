@@ -219,6 +219,38 @@ void PluginManager::loadRuntime() {
 
 void PluginManager::extractPackedPlugins() {
 	try {
+	// The extraction below unpacks every .plugin into plugins_runtime on each
+	// start, which costs ~0.5-1 s of the client start-up (and the renderer has
+	// to wait for it). Record the .plugin set and skip the wholesale
+	// re-extraction when nothing changed since the last run.
+	const auto stamp_path = datapath + L"/plugins_runtime/.extract.stamp";
+	std::string plugin_stamp;
+	try {
+		nlohmann::json listing = nlohmann::json::array();
+		for (auto& entry : fs::directory_iterator(datapath + L"/plugins")) {
+			if (entry.path().extension() != L".plugin") continue;
+			listing.push_back({
+				{ "name", BNString(entry.path().filename().wstring()).utf8() },
+				{ "size", static_cast<long long>(fs::file_size(entry.path())) },
+				{ "time", static_cast<long long>(fs::last_write_time(entry.path()).time_since_epoch().count()) }
+			});
+		}
+		plugin_stamp = listing.dump();
+	}
+	catch (...) {
+		plugin_stamp.clear();
+	}
+
+	if (!plugin_stamp.empty() && fs::exists(datapath + L"/plugins_runtime") && fs::exists(stamp_path)) {
+		try {
+			if (util::read_to_string(stamp_path).utf8() == plugin_stamp) {
+				return;
+			}
+		}
+		catch (...) {
+		}
+	}
+
 	util::write_file_text(datapath + L"/PLUGIN_EXTRACTING_LOCK.lock", "");
 
 	const auto disable_list = PluginManager::getDisableList();
@@ -326,6 +358,14 @@ void PluginManager::extractPackedPlugins() {
 					+ "\n";
 				fs::remove_all(datapath.utf8() + "/plugins_runtime/tmp");
 			}
+		}
+	}
+
+	if (!plugin_stamp.empty()) {
+		try {
+			util::write_file_text(stamp_path, plugin_stamp);
+		}
+		catch (...) {
 		}
 	}
 
